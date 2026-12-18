@@ -31,6 +31,10 @@ directly from the booth's QR code (`/?photo={filename}`) — waiting for it if t
 
 See [Production build & deployment](#production-build--deployment) for details.
 
+The original requirements live in [docs/requirements.md](docs/requirements.md). A Copilot custom agent with full
+project context is in [.github/agents/photoz.agent.md](.github/agents/photoz.agent.md) — select **Photoz** in the
+chat agent picker to continue development.
+
 ## Contents
 
 - [Technology stack](#technology-stack) · [Architecture](#architecture) · [Repository structure](#repository-structure)
