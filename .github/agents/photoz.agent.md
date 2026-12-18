@@ -24,9 +24,14 @@ continue development (features, fixes, maintenance) without regressing anything 
 - Keep it simple, practical, portable and easy to maintain. Avoid overengineering and new dependencies.
 - It is a personal project: committing and pushing directly to `main` is fine when asked. Include the trailer
   `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` in commits.
+- **Write Conventional Commits messages** — they drive the version (see "Versioning & CI/CD"). Choose the type
+  deliberately: `feat:` for user-visible features (MINOR), `fix:`/`chore:`/`docs:`/`refactor:`/`test:`/`ci:` for
+  everything else (PATCH), `!` or `BREAKING CHANGE:` only for genuinely breaking changes (MAJOR). Remember every
+  push to `main` deploys to production.
 - Keep the README (and `contracts/` when the API changes) up to date with any change you make.
 - Never connect to the Raspberry Pi, or touch rclone/Photobooth-App configuration, and never deploy from your
-  own session. Deployment happens via GitHub Actions (`.github/workflows/ci-deploy.yml`) on push to `main`, using
+  own session. Deployment happens via GitHub Actions (`.github/workflows/ci-deploy.yml`) on push to `main` or
+  manual dispatch, using
   `production` environment secrets (`SFTP_HOST`, `SFTP_USERNAME`, `SFTP_KNOWN_HOSTS`, `SFTP_PASSWORD` or
   `SFTP_PRIVATE_KEY`). Manual FileZilla upload of `dist/deploy/` is the fallback. The deploy must never delete
   remote files (no `--delete`) and must never touch `photobooth/`.
@@ -115,6 +120,33 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
   `unprocessed_original`) are never public. Photobooth-App previews/thumbnails are not synced, hence server thumbnails.
 - QR "Manual Public Link" = `https://photoz.robbmaclean.com/?photo={filename}`.
 - Production paths: web root `/home/photozrm/photoz.robbmaclean.com/`, cache `/home/photozrm/photoz-cache/`.
+
+## Versioning & CI/CD
+
+- **Workflow** `.github/workflows/ci-deploy.yml`, triggers: push to `main` and `workflow_dispatch` (any branch).
+  No PR trigger. Jobs: `test-and-build` (checkout `fetch-depth: 0` → `gittools/actions/gitversion/setup@v5.0.0`
+  with `versionSpec: 7.0.x` → `gitversion/execute@v5.0.0` → docker image build → tests → build → smoke test →
+  upload artifact with `include-hidden-files: true`) and `deploy` (environment `production`,
+  `permissions: contents: write`, lftp SFTP upload, live-site check incl. version meta, then tag).
+- **GitVersion 7** (`GitVersion.yml`, v7 schema: top-level `workflow:` + `calculation:`): `GitHubFlow/v1` preset,
+  `next-version: 1.0.0`, `main` in `ContinuousDeployment` mode (clean `X.Y.Z`, no `-N`), other branches give
+  `X.Y.Z-<branch>.N`. Bump regexes = Conventional Commits (+ native `+semver:` keywords). Note `+semver: none`
+  does NOT prevent the PATCH bump on main (main always increments). Outputs used: `semVer`, `shortSha`.
+- **Tagging:** after a verified deploy, `gh api repos/$GITHUB_REPOSITORY/git/refs` creates lightweight tag
+  `v<semVer>` on `$GITHUB_SHA`; re-deploying an already-tagged commit is a no-op, an existing tag on a different
+  commit fails the job. Branch pre-release tags don't disturb `main`'s versions (verified).
+- **Version in the app:** no version lives in source (`package.json` stays `0.0.0`, private/unused).
+  `frontend/src/index.html` has `<meta name="photoz-version" content="dev">`; `tools/build-deploy.sh` replaces it
+  with `$APP_VERSION` (workflow passes `"<semVer> (<shortSha>)"`, compose forwards `APP_VERSION`, default
+  `local`; validated against `^[0-9A-Za-z.+() -]{1,80}$`). `readVersion()` in `app.ts` renders it in the small
+  muted `.app-footer` ("Photoz v1.2.3 (abc1234)"). If anything else ever needs the version, stamp it the same way
+  during the build — never commit a version number.
+- **Validate workflow edits** with `docker run --rm -v "${PWD}:/repo" -w /repo rhysd/actionlint:latest`, and
+  versioning edits with `docker run --rm -v "${PWD}:/repo" gittools/gitversion:7.0.2 /repo --output json --show-variable SemVer`
+  (or a scratch repo with tags/commits to test scenarios).
+- **Cost:** the repo is public → standard GitHub-hosted runners are free and unlimited. If it ever becomes
+  private, the Free plan includes 2,000 Linux minutes/month (a run takes ~2–3 min); keep the account's Actions
+  budget at $0 so usage stops instead of billing.
 
 ## Commands (run from the repo root)
 

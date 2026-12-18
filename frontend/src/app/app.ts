@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, computed, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { PhotoStore } from './photos/photo-store';
 import { PHOTOZ_CONFIG } from './photoz.config';
@@ -21,12 +21,15 @@ import { Icon } from './shared/icon';
     <main class="app-main">
       <router-outlet />
     </main>
+    <footer class="app-footer">{{ appName }} {{ version }}</footer>
   `,
   styleUrl: './app.css',
 })
 export class App {
   protected readonly store = inject(PhotoStore);
   protected readonly appName = inject(PHOTOZ_CONFIG).appName;
+  /** Stamped into index.html at build time (see tools/build-deploy.sh). */
+  protected readonly version = readVersion(inject(DOCUMENT));
 
   protected readonly statusLabel = computed(() => {
     const count = this.store.photos().length;
@@ -42,4 +45,9 @@ export class App {
   protected readonly statusTitle = computed(() =>
     this.store.connection() === 'live' ? 'Live: new photos appear automatically' : this.statusLabel(),
   );
+}
+
+export function readVersion(document: Document): string {
+  const version = document.querySelector('meta[name="photoz-version"]')?.getAttribute('content')?.trim() || 'dev';
+  return /^\d/.test(version) ? `v${version}` : version;
 }

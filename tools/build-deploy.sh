@@ -9,6 +9,16 @@ echo "photoz: building Angular application (production)..."
 cd /app
 npx ng build --configuration production
 
+# The version is never stored in source: CI passes it in (GitVersion), local builds say "local".
+APP_VERSION="${APP_VERSION:-local}"
+if ! printf '%s' "$APP_VERSION" | grep -Eq '^[0-9A-Za-z.+() -]{1,80}$'; then
+  echo "photoz: ERROR - invalid APP_VERSION '$APP_VERSION'" >&2
+  exit 1
+fi
+sed -i "s|<meta name=\"photoz-version\" content=\"[^\"]*\">|<meta name=\"photoz-version\" content=\"$APP_VERSION\">|" /app/dist/frontend/browser/index.html
+grep -qF "content=\"$APP_VERSION\"" /app/dist/frontend/browser/index.html || { echo "photoz: ERROR - version not stamped" >&2; exit 1; }
+echo "photoz: version $APP_VERSION"
+
 echo "photoz: assembling $OUT ..."
 mkdir -p "$OUT"
 # Only clears our own build output folder on the developer machine.

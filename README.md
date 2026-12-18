@@ -34,6 +34,25 @@ directly from the booth's QR code (`/?photo={filename}`) — waiting for it if t
 
 See [Production build & deployment](#production-build--deployment) for details.
 
+### Versioning cheatsheet
+
+Versions are calculated by [GitVersion](https://gitversion.net/) from Git tags + commit messages
+([Conventional Commits](https://www.conventionalcommits.org/)). Never edit a version number anywhere.
+
+| Commit message (since the last deploy) | Next version (from `v1.4.2`) |
+| --- | --- |
+| `fix: …`, `chore: …`, `docs: …`, anything else | `1.4.3` (PATCH) |
+| `feat: …` / `feat(viewer): …` | `1.5.0` (MINOR) |
+| `feat!: …`, `fix!: …`, or a `BREAKING CHANGE: …` line in the body | `2.0.0` (MAJOR) |
+| `+semver: minor` / `+semver: major` anywhere in the message | same as above (alternative syntax) |
+
+- The highest bump among all commits since the last tag wins; several commits still bump only once.
+- Each successful deploy tags the commit `vX.Y.Z` (pre-release `vX.Y.Z-branch.N` for manual branch deploys).
+- The version (+ short commit SHA) is shown in the page footer, e.g. `Photoz v1.4.3 (abc1234)`.
+  Dev server shows `dev`; local `docker compose run --rm build` shows `local`.
+- Preview locally: `docker run --rm -v "${PWD}:/repo" gittools/gitversion:7.0.2 /repo --output json --show-variable SemVer`
+- Config: [GitVersion.yml](GitVersion.yml). Version history: the repo's **Tags** page.
+
 The original requirements live in [docs/requirements.md](docs/requirements.md). A Copilot custom agent with full
 project context is in [.github/agents/photoz.agent.md](.github/agents/photoz.agent.md) — select **Photoz** in the
 chat agent picker to continue development.
@@ -258,9 +277,8 @@ public repositories):
 
 | Trigger | What happens |
 | --- | --- |
-| Pull request | Frontend + backend tests, production build, Apache/PHP smoke test. No deploy, no secrets. |
-| Push to `main` | Same, then **deploys** `dist/deploy/` to DreamHost over SFTP and checks the live site. |
-| Manual | Actions tab → **CI / Deploy** → **Run workflow** (on `main`) to redeploy. |
+| Push to `main` | Version (GitVersion) → tests → build → Apache/PHP smoke test → **deploy** over SFTP → live-site check → tag `vX.Y.Z`. |
+| Manual (any branch) | Actions tab → **CI / Deploy** → **Run workflow** → pick a branch. Same steps; branches get a pre-release version like `1.3.0-my-branch.1`. |
 
 The deploy uses `lftp mirror --reverse` **without `--delete`**: it only uploads/overwrites files, so
 `photobooth/`, `api/config.local.php` and old bundles on the server are never removed. `index.html` is uploaded

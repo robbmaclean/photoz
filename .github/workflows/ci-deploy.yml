@@ -1,8 +1,11 @@
-# Test, build and deploy Photoz to DreamHost over SFTP.
+# Test, build, version, deploy and tag Photoz (DreamHost over SFTP).
 #
-#   pull request      -> tests + production build + smoke test (no deploy, no secrets)
-#   push to main      -> same, then deploy to the "production" environment
-#   manual run        -> Actions tab -> "CI / Deploy" -> Run workflow
+#   push to main  -> tests + build + smoke test -> deploy -> tag vX.Y.Z
+#   manual run    -> Actions tab -> "CI / Deploy" -> Run workflow (any branch); branch builds get a
+#                    pre-release version (X.Y.Z-branch.N) and are deployed + tagged the same way
+#
+# Version: GitVersion (GitVersion.yml) from tags + Conventional Commits messages. Nothing in the code
+# holds a version; it is stamped into index.html during the build.
 #
 # Required configuration (Settings -> Environments -> production), see README "Automated deployment":
 #   secrets:   SFTP_HOST, SFTP_USERNAME, SFTP_KNOWN_HOSTS, and SFTP_PASSWORD or SFTP_PRIVATE_KEY
@@ -16,7 +19,6 @@ name: CI / Deploy
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -24,14 +26,30 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.gitversion.outputs.semVer }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # GitVersion needs the full history and tags
+
+      - name: Install GitVersion
+        uses: gittools/actions/gitversion/setup@v5.0.0
+        with:
+          versionSpec: '7.0.x'
+
+      - name: Calculate version
+        id: gitversion
+        uses: gittools/actions/gitversion/execute@v5.0.0
+
+      - name: Show version
+        run: echo "### Version ${{ steps.gitversion.outputs.semVer }}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build Docker images
         run: docker compose --profile tools --profile preview build
@@ -43,6 +61,8 @@ jobs:
         run: docker compose run --rm --no-deps backend composer test
 
       - name: Production build
+        env:
+          APP_VERSION: ${{ steps.gitversion.outputs.semVer }} (${{ steps.gitversion.outputs.shortSha }})
         run: docker compose run --rm build
 
       - name: Smoke test the build on Apache + PHP 8.4
@@ -68,15 +88,18 @@ jobs:
 
   deploy:
     needs: test-and-build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write # to create the version tag
     environment:
       name: production
       url: https://photoz.robbmaclean.com/
     concurrency:
       group: deploy-production
       cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.test-and-build.outputs.version }}
     steps:
       - name: Download deployment artifact
         uses: actions/download-artifact@v8
@@ -159,3 +182,22 @@ jobs:
           curl -fsS https://photoz.robbmaclean.com/api/photos.php | head -c 200; echo
           code=$(curl -s -o /dev/null -w '%{http_code}' https://photoz.robbmaclean.com/photobooth/)
           test "$code" = 404 || { echo "photobooth/ should return 404, got $code" >&2; exit 1; }
+          curl -fsS https://photoz.robbmaclean.com/ | grep -q "name=\"photoz-version\" content=\"$VERSION " \
+            || { echo "Live site does not report version $VERSION" >&2; exit 1; }
+
+      - name: Tag the deployed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag="v$VERSION"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha 2>/dev/null || true)
+          if [ "$existing" = "$GITHUB_SHA" ]; then
+            echo "$tag already points at this commit (re-deploy)"
+          elif [ -n "$existing" ]; then
+            echo "::error::$tag already exists on another commit ($existing)"; exit 1
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent
+            echo "Tagged $GITHUB_SHA as $tag"
+          fi
+          echo "### Deployed and tagged \`$tag\`" >> "$GITHUB_STEP_SUMMARY"

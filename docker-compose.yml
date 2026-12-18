@@ -32,6 +32,8 @@ services:
     build: ./frontend
     profiles: ["tools"]
     command: ["sh", "/tools/build-deploy.sh"]
+    environment:
+      APP_VERSION: ${APP_VERSION:-}
     volumes:
       - ./frontend:/app
       - frontend_node_modules:/app/node_modules
