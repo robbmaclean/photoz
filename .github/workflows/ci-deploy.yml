@@ -1,0 +1,161 @@
+# Test, build and deploy Photoz to DreamHost over SFTP.
+#
+#   pull request      -> tests + production build + smoke test (no deploy, no secrets)
+#   push to main      -> same, then deploy to the "production" environment
+#   manual run        -> Actions tab -> "CI / Deploy" -> Run workflow
+#
+# Required configuration (Settings -> Environments -> production), see README "Automated deployment":
+#   secrets:   SFTP_HOST, SFTP_USERNAME, SFTP_KNOWN_HOSTS, and SFTP_PASSWORD or SFTP_PRIVATE_KEY
+#   variables: SFTP_REMOTE_PATH (optional, defaults to /home/photozrm/photoz.robbmaclean.com)
+#
+# The deploy only uploads/overwrites files from dist/deploy. It never deletes remote files and
+# never touches the photobooth/ directory.
+
+name: CI / Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build Docker images
+        run: docker compose --profile tools --profile preview build
+
+      - name: Frontend tests
+        run: docker compose run --rm --no-deps frontend npm test
+
+      - name: Backend tests
+        run: docker compose run --rm --no-deps backend composer test
+
+      - name: Production build
+        run: docker compose run --rm build
+
+      - name: Smoke test the build on Apache + PHP 8.4
+        run: |
+          cp samples/* photobooth/media/processed_full/
+          docker compose --profile preview up -d preview
+          sleep 5
+          docker compose run --rm smoke
+
+      - name: Stop containers
+        if: always()
+        run: docker compose --profile preview down -v
+
+      - name: Upload deployment artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: photoz-deploy
+          path: dist/deploy/
+          # .htaccess files are hidden files and are excluded by default.
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy:
+    needs: test-and-build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://photoz.robbmaclean.com/
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Download deployment artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: photoz-deploy
+          path: deploy
+
+      - name: Check artifact
+        run: |
+          test -f deploy/index.html
+          test -f deploy/.htaccess
+          test -f deploy/api/photos.php
+          test -f deploy/api/lib/.htaccess
+          if [ -e deploy/photobooth ]; then echo "photobooth/ must never be deployed" >&2; exit 1; fi
+
+      - name: Install lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      - name: Upload to DreamHost via SFTP
+        env:
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_USERNAME: ${{ secrets.SFTP_USERNAME }}
+          SFTP_KNOWN_HOSTS: ${{ secrets.SFTP_KNOWN_HOSTS }}
+          SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+          SFTP_PRIVATE_KEY: ${{ secrets.SFTP_PRIVATE_KEY }}
+          REMOTE_PATH: ${{ vars.SFTP_REMOTE_PATH || '/home/photozrm/photoz.robbmaclean.com' }}
+        run: |
+          set -eu
+          for name in SFTP_HOST SFTP_USERNAME SFTP_KNOWN_HOSTS; do
+            if [ -z "$(printenv "$name")" ]; then echo "Missing secret $name" >&2; exit 1; fi
+          done
+          if [ -z "$SFTP_PASSWORD" ] && [ -z "$SFTP_PRIVATE_KEY" ]; then
+            echo "Set either SFTP_PASSWORD or SFTP_PRIVATE_KEY" >&2; exit 1
+          fi
+          case "$REMOTE_PATH" in
+            */photobooth|*/photobooth/*) echo "Refusing to deploy into photobooth/" >&2; exit 1 ;;
+          esac
+
+          # Verify the server's host key (protects against man-in-the-middle).
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SFTP_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          ssh_cmd="ssh -a -x -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          if [ -n "$SFTP_PRIVATE_KEY" ]; then
+            printf '%s\n' "$SFTP_PRIVATE_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            ssh_cmd="$ssh_cmd -o IdentitiesOnly=yes -i $HOME/.ssh/deploy_key"
+            login="open -u \"$SFTP_USERNAME\", sftp://$SFTP_HOST"
+          else
+            # The password is read from LFTP_PASSWORD, never put on a command line.
+            export LFTP_PASSWORD="$SFTP_PASSWORD"
+            login="open --env-password -u \"$SFTP_USERNAME\" sftp://$SFTP_HOST"
+          fi
+
+          # 1. Upload everything except index.html (new hashed bundles, .htaccess, api/).
+          # 2. Upload index.html last, so visitors never get an index.html that points at missing bundles.
+          # mirror -R without --delete only adds/overwrites; remote-only files (photobooth/, old bundles,
+          # api/config.local.php) are left alone.
+          lftp <<EOF
+          set cmd:fail-exit yes
+          set net:max-retries 3
+          set net:timeout 30
+          set sftp:auto-confirm no
+          set sftp:connect-program "$ssh_cmd"
+          $login
+          cd "$REMOTE_PATH"
+          mirror --reverse --verbose --no-perms --exclude-glob index.html deploy/ ./
+          put deploy/index.html -o index.html
+          bye
+          EOF
+
+      - name: Clean up credentials
+        if: always()
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts
+
+      - name: Verify the live site
+        run: |
+          sleep 5
+          curl -fsS -o /dev/null https://photoz.robbmaclean.com/
+          curl -fsS https://photoz.robbmaclean.com/api/photos.php | head -c 200; echo
+          code=$(curl -s -o /dev/null -w '%{http_code}' https://photoz.robbmaclean.com/photobooth/)
+          test "$code" = 404 || { echo "photobooth/ should return 404, got $code" >&2; exit 1; }

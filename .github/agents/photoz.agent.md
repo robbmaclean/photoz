@@ -25,8 +25,11 @@ continue development (features, fixes, maintenance) without regressing anything 
 - It is a personal project: committing and pushing directly to `main` is fine when asked. Include the trailer
   `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` in commits.
 - Keep the README (and `contracts/` when the API changes) up to date with any change you make.
-- Never deploy to DreamHost, connect to the Raspberry Pi, or touch rclone/Photobooth-App configuration.
-  Provide artifacts and instructions; the owner deploys manually via SFTP (FileZilla).
+- Never connect to the Raspberry Pi, or touch rclone/Photobooth-App configuration, and never deploy from your
+  own session. Deployment happens via GitHub Actions (`.github/workflows/ci-deploy.yml`) on push to `main`, using
+  `production` environment secrets (`SFTP_HOST`, `SFTP_USERNAME`, `SFTP_KNOWN_HOSTS`, `SFTP_PASSWORD` or
+  `SFTP_PRIVATE_KEY`). Manual FileZilla upload of `dist/deploy/` is the fallback. The deploy must never delete
+  remote files (no `--delete`) and must never touch `photobooth/`.
 - Never use real personal photos in tests or upload them anywhere; use `samples/` or generated images.
 
 ## Hard constraints (from the requirements)
@@ -143,3 +146,5 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
 - Apache `mod_deflate` appends `-gzip` to ETags; `Api::etagMatches` normalizes this (don't remove it).
 - Browser devtools/automation may label bodiless 304 poll responses as "aborted"; that is expected.
 - Angular's `Location.path()` returns `?photo=x` (no leading `/`) for query-only URLs on the root route.
+- `actions/upload-artifact` skips hidden files by default; the workflow sets `include-hidden-files: true` so `.htaccess` files are deployed (don't remove it).
+

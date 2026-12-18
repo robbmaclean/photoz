@@ -22,6 +22,9 @@ directly from the booth's QR code (`/?photo={filename}`) — waiting for it if t
 
 ### Deploying to DreamHost
 
+**Automatically:** every push to `main` runs tests, builds and deploys via GitHub Actions — see
+[Automated deployment](#automated-deployment-github-actions). **Manually** (fallback):
+
 1. Run the production build.
 2. In FileZilla, turn on **Server → Force showing hidden files** (so `.htaccess` uploads).
 3. Upload the *contents* of `dist/deploy/` to `/home/photozrm/photoz.robbmaclean.com/`. Overwrite when asked,
@@ -247,6 +250,47 @@ Resulting production layout:
 3. Open one photo with `https://photoz.robbmaclean.com/?photo=<an existing filename>`.
 4. In Photobooth-App set **Manual Public Link** to `https://photoz.robbmaclean.com/?photo={filename}`, take a
    test photo and scan the QR code.
+
+### Automated deployment (GitHub Actions)
+
+[.github/workflows/ci-deploy.yml](.github/workflows/ci-deploy.yml) runs on GitHub's free runners (unlimited for
+public repositories):
+
+| Trigger | What happens |
+| --- | --- |
+| Pull request | Frontend + backend tests, production build, Apache/PHP smoke test. No deploy, no secrets. |
+| Push to `main` | Same, then **deploys** `dist/deploy/` to DreamHost over SFTP and checks the live site. |
+| Manual | Actions tab → **CI / Deploy** → **Run workflow** (on `main`) to redeploy. |
+
+The deploy uses `lftp mirror --reverse` **without `--delete`**: it only uploads/overwrites files, so
+`photobooth/`, `api/config.local.php` and old bundles on the server are never removed. `index.html` is uploaded
+last so visitors never load a page that points at bundles that aren't there yet. The server's SSH host key is
+verified on every connection.
+
+**One-time setup** (GitHub → repository **Settings → Environments → New environment** → `production`), then add
+these **environment secrets**:
+
+| Secret | Value |
+| --- | --- |
+| `SFTP_HOST` | `photoz.robbmaclean.com` |
+| `SFTP_USERNAME` | `photozrm` |
+| `SFTP_PASSWORD` | the SFTP password (or use `SFTP_PRIVATE_KEY` instead, see below) |
+| `SFTP_KNOWN_HOSTS` | the server's SSH host keys — output of the command below |
+
+```sh
+docker run --rm ubuntu:24.04 sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq openssh-client >/dev/null && ssh-keyscan photoz.robbmaclean.com 2>/dev/null | grep -v '^#'"
+```
+
+Optional: environment **variable** `SFTP_REMOTE_PATH` (default `/home/photozrm/photoz.robbmaclean.com`). You can
+also add **Required reviewers** to the `production` environment if you want to approve each deploy.
+
+Key-based login instead of a password: generate a key pair (inside Docker, e.g.
+`docker run --rm -it -v ./keys:/k ubuntu:24.04 sh -c "apt-get update -qq && apt-get install -y -qq openssh-client && ssh-keygen -t ed25519 -N '' -f /k/photoz_deploy"`),
+append `keys/photoz_deploy.pub` to `/home/photozrm/.ssh/authorized_keys` on the server, put the contents of
+`keys/photoz_deploy` into the `SFTP_PRIVATE_KEY` secret, delete `SFTP_PASSWORD`, and delete the local `keys/` folder.
+
+If DreamHost's host keys ever change (server move), the deploy fails with a host-key error: verify the change,
+then update `SFTP_KNOWN_HOSTS`.
 
 ## Configuration
 

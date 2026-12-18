@@ -11,6 +11,7 @@ dist/
 backend/public/photobooth/
 
 # Local/secret configuration
+keys/
 .env
 backend/public/api/config.local.php
 
