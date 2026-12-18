@@ -191,7 +191,7 @@ jobs:
         run: |
           set -eu
           tag="v$VERSION"
-          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha 2>/dev/null || true)
+          if existing=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha 2>/dev/null); then :; else existing=""; fi
           if [ "$existing" = "$GITHUB_SHA" ]; then
             echo "$tag already points at this commit (re-deploy)"
           elif [ -n "$existing" ]; then
