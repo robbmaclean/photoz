@@ -11,6 +11,26 @@ directly from the booth's QR code (`/?photo={filename}`) — waiting for it if t
 > accounts or passwords. `robots.txt`, a `noindex` meta tag and an `X-Robots-Tag` header ask search
 > engines not to index the site, but that is a request, not access control.
 
+## Quick reference
+
+| Task | Command |
+|---|---|
+| Start development | `docker compose up --build` → http://localhost:4200/ |
+| Run tests | `docker compose run --rm frontend npm test` and `docker compose run --rm backend composer test` |
+| Production build | `docker compose run --rm build` → **`dist/deploy/`** |
+| Production preview + check | `docker compose --profile preview up -d preview`, then `docker compose run --rm smoke` |
+
+### Deploying to DreamHost
+
+1. Run the production build.
+2. In FileZilla, turn on **Server → Force showing hidden files** (so `.htaccess` uploads).
+3. Upload the *contents* of `dist/deploy/` to `/home/photozrm/photoz.robbmaclean.com/`. Overwrite when asked,
+   but never delete or sync remote files.
+4. Check that `https://photoz.robbmaclean.com/photobooth/` returns 404 and `/api/photos.php` returns photo data.
+5. Set Photobooth-App's Manual Public Link to `https://photoz.robbmaclean.com/?photo={filename}`.
+
+See [Production build & deployment](#production-build--deployment) for details.
+
 ## Contents
 
 - [Technology stack](#technology-stack) · [Architecture](#architecture) · [Repository structure](#repository-structure)
