@@ -1,0 +1,109 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Photoz\Tests;
+
+use Photoz\Api;
+use Photoz\Config;
+use Photoz\MetadataCache;
+use Photoz\PhotoLibrary;
+use Photoz\Thumbnailer;
+
+/**
+ * Creates a throw-away media directory with generated images for each test.
+ */
+trait MediaFixtures
+{
+    private string $root;
+    private string $mediaDir;
+    private string $cacheDir;
+    /** Simulated "now"; files are settled unless a test moves this back. */
+    private int $now;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/photoz-test-' . bin2hex(random_bytes(6));
+        $this->mediaDir = $this->root . '/photobooth/media/processed_full';
+        $this->cacheDir = $this->root . '/cache';
+        mkdir($this->mediaDir, 0777, true);
+        $this->now = time() + 60;
+    }
+
+    protected function tearDown(): void
+    {
+        $this->removeTree($this->root);
+    }
+
+    private function config(array $overrides = []): Config
+    {
+        return Config::fromArray($overrides + [
+            'mediaDir' => $this->mediaDir,
+            'mediaUrl' => 'photobooth/media/processed_full',
+            'apiUrl' => 'api',
+            'cacheDir' => $this->cacheDir,
+            'settleSeconds' => 2,
+            'minBytes' => 100,
+        ]);
+    }
+
+    private function library(array $overrides = []): PhotoLibrary
+    {
+        $config = $this->config($overrides);
+
+        return new PhotoLibrary($config, new MetadataCache($config->cacheDir), fn (): int => $this->now);
+    }
+
+    private function api(array $overrides = []): Api
+    {
+        $config = $this->config($overrides);
+
+        return new Api($config, $this->library($overrides), new Thumbnailer($config));
+    }
+
+    /** Creates a real JPEG or PNG and sets its modification time. */
+    private function addImage(string $name, int $mtime = 1_700_000_000, int $width = 64, int $height = 48): string
+    {
+        $path = $this->mediaDir . '/' . $name;
+        file_put_contents($path, self::imageBytes(strtolower(pathinfo($name, PATHINFO_EXTENSION)), $width, $height));
+        touch($path, $mtime);
+
+        return $path;
+    }
+
+    private static function imageBytes(string $extension, int $width = 64, int $height = 48): string
+    {
+        $image = imagecreatetruecolor($width, $height);
+        for ($x = 0; $x < $width; $x += 4) {
+            imagefilledrectangle($image, $x, 0, $x + 3, $height, (int) imagecolorallocate($image, ($x * 7) % 256, 120, 200));
+        }
+        ob_start();
+        $extension === 'png' ? imagepng($image) : imagejpeg($image, null, 90);
+
+        return (string) ob_get_clean();
+    }
+
+    /** @return list<string> */
+    private function listedNames(?PhotoLibrary $library = null): array
+    {
+        return array_map(static fn ($p): string => $p->filename, ($library ?? $this->library())->listPhotos());
+    }
+
+    private function removeTree(string $path): void
+    {
+        if (is_link($path) || is_file($path)) {
+            unlink($path);
+
+            return;
+        }
+        if (!is_dir($path)) {
+            return;
+        }
+        foreach (scandir($path) ?: [] as $entry) {
+            if ($entry !== '.' && $entry !== '..') {
+                $this->removeTree($path . '/' . $entry);
+            }
+        }
+        rmdir($path);
+    }
+}

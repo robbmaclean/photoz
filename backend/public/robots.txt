@@ -1,0 +1,4 @@
+# Photoz is a private event photo gallery. Please do not index it.
+# Note: this is a request to well-behaved crawlers, not access control.
+User-agent: *
+Disallow: /

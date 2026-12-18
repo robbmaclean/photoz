@@ -1,0 +1,70 @@
+name: photoz
+
+services:
+  # PHP 8.4 + Apache serving the API and development photos (same layout and
+  # .htaccess rules as production). PHP changes are picked up immediately.
+  backend:
+    build: ./backend
+    ports:
+      - "${PHOTOZ_BACKEND_PORT:-8081}:80"
+    volumes:
+      - ./backend:/srv/backend
+      - backend_vendor:/srv/backend/vendor
+      - ./contracts:/srv/contracts:ro
+      - ./backend/public:/var/www/html
+      - ./photobooth:/var/www/html/photobooth:ro
+
+  # Angular dev server with hot reload; proxies /api and /photobooth to backend.
+  frontend:
+    build: ./frontend
+    ports:
+      - "${PHOTOZ_FRONTEND_PORT:-4200}:4200"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+      - frontend_angular_cache:/app/.angular
+      - ./contracts:/contracts:ro
+    depends_on:
+      - backend
+
+  # Production build: docker compose run --rm build
+  build:
+    build: ./frontend
+    profiles: ["tools"]
+    command: ["sh", "/tools/build-deploy.sh"]
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+      - frontend_angular_cache:/app/.angular
+      - ./contracts:/contracts:ro
+      - ./backend/public:/backend-public:ro
+      - ./tools:/tools:ro
+      - ./dist:/dist
+
+  # Serves dist/deploy exactly as DreamHost would (no Angular dev server):
+  # docker compose --profile preview up --build preview  ->  http://localhost:8080/
+  preview:
+    build: ./backend
+    profiles: ["preview"]
+    ports:
+      - "${PHOTOZ_PREVIEW_PORT:-8080}:80"
+    # Copy the artifact into the container so the host dist/ folder stays pristine.
+    command: ["sh", "-c", "cp -a /deploy/. /var/www/html/ && exec apache2-foreground"]
+    volumes:
+      - ./dist/deploy:/deploy:ro
+      - ./photobooth:/var/www/html/photobooth:ro
+
+  # HTTP smoke test against the preview (or set BASE_URL): docker compose run --rm smoke
+  smoke:
+    build: ./backend
+    profiles: ["tools"]
+    command: ["sh", "/tools/smoke-test.sh"]
+    environment:
+      BASE_URL: ${BASE_URL:-http://preview}
+    volumes:
+      - ./tools:/tools:ro
+
+volumes:
+  backend_vendor:
+  frontend_node_modules:
+  frontend_angular_cache:

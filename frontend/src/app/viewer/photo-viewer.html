@@ -1,0 +1,82 @@
+<dialog #dialog class="viewer" aria-label="Photo viewer" (cancel)="onCancel($event)" (keydown)="onKeydown($event)">
+  <header class="bar">
+    <button type="button" class="icon-button" (click)="closed.emit()" aria-label="Back to gallery" autofocus>
+      <app-icon name="back" />
+    </button>
+    <span class="caption">{{ takenAt() }}</span>
+    <span class="bar-spacer"></span>
+  </header>
+
+  <div class="stage" (touchstart)="onTouchStart($event)" (touchend)="onTouchEnd($event)">
+    @if (current(); as view) {
+      <div class="frame" [style.--ar]="view.photo.width / view.photo.height">
+        @if (!loaded()) {
+          <img class="placeholder" [src]="view.photo.thumbnailUrl" alt="" />
+        }
+        <img
+          class="full"
+          [class.loaded]="loaded()"
+          [src]="fullImageUrl()"
+          [attr.width]="view.photo.width"
+          [attr.height]="view.photo.height"
+          [alt]="'Photo booth photo, ' + takenAt()"
+          (load)="loaded.set(true)"
+          (error)="loadFailed.set(true)"
+        />
+      </div>
+      @if (loadFailed()) {
+        <div class="load-error overlay-box" role="alert">
+          <p>This photo couldn't be loaded.</p>
+          <button type="button" class="button primary" (click)="retryLoad()">Try again</button>
+        </div>
+      } @else if (!loaded()) {
+        <div class="spinner overlay" role="status" aria-label="Loading full-size photo"></div>
+      }
+      @if (view.hasPrevious) {
+        <button type="button" class="nav nav-previous icon-button" (click)="step.emit(-1)" aria-label="Previous photo">
+          <app-icon name="previous" />
+        </button>
+      }
+      @if (view.hasNext) {
+        <button type="button" class="nav nav-next icon-button" (click)="step.emit(1)" aria-label="Next photo">
+          <app-icon name="next" />
+        </button>
+      }
+    } @else {
+      <div class="message" role="status" aria-live="polite">
+        @switch (view().kind) {
+          @case ('waiting') {
+            <div class="spinner"></div>
+            <h2>Your photo is being uploaded…</h2>
+            <p>Hang tight — it will open here automatically in a moment.</p>
+          }
+          @case ('timeout') {
+            <h2>We can't find that photo yet</h2>
+            <p>It may still be uploading, or the link may be incorrect.</p>
+            <div class="message-actions">
+              <button type="button" class="button primary" (click)="retry.emit()">Keep waiting</button>
+              <button type="button" class="button" (click)="closed.emit()">Browse the gallery</button>
+            </div>
+          }
+          @default {
+            <div class="spinner"></div>
+            <p>Loading…</p>
+          }
+        }
+      </div>
+    }
+  </div>
+
+  @if (current(); as view) {
+    <footer class="actions">
+      <a class="button primary" [href]="view.photo.downloadUrl" download>
+        <app-icon name="download" /> Download
+      </a>
+      <button type="button" class="button" (click)="share(view.photo)">
+        <app-icon name="share" /> Share
+      </button>
+    </footer>
+  }
+
+  <p class="toast" [class.visible]="toast()" role="status" aria-live="polite">{{ toast() }}</p>
+</dialog>

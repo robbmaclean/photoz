@@ -1,0 +1,50 @@
+@switch (store.status()) {
+  @case ('loading') {
+    <div class="state" role="status">
+      <div class="spinner"></div>
+      <p>Loading photos…</p>
+    </div>
+  }
+  @case ('error') {
+    <div class="state" role="alert">
+      <h2>We can't reach the gallery right now</h2>
+      <p>Please check your connection. We'll keep trying automatically.</p>
+      <button type="button" class="button primary" (click)="store.refresh()">Try again</button>
+    </div>
+  }
+  @default {
+    @if (store.photos().length === 0) {
+      <div class="state">
+        <app-icon name="camera" class="state-icon" />
+        <h2>No photos yet</h2>
+        <p>Strike a pose at the photo booth — new photos will appear here automatically.</p>
+      </div>
+    } @else {
+      <ul class="grid" #grid aria-label="Photos, newest first">
+        @for (photo of visiblePhotos(); track photo.id) {
+          <li class="tile" [attr.data-id]="photo.id" [style.--ar]="photo.width / photo.height">
+            <button type="button" class="tile-open" (click)="open(photo)" [attr.aria-label]="tileLabel(photo)">
+              <img
+                [src]="photo.thumbnailUrl"
+                [attr.width]="photo.width"
+                [attr.height]="photo.height"
+                [attr.loading]="$index < 6 ? 'eager' : 'lazy'"
+                decoding="async"
+                alt=""
+              />
+            </button>
+            <a class="tile-download" [href]="photo.downloadUrl" download [attr.aria-label]="'Download ' + photo.filename">
+              <app-icon name="download" />
+            </a>
+          </li>
+        }
+        <li class="grid-filler" aria-hidden="true"></li>
+      </ul>
+    }
+  }
+}
+<div #sentinel class="sentinel" aria-hidden="true"></div>
+
+@if (viewerView(); as view) {
+  <app-photo-viewer [view]="view" (closed)="close()" (step)="step($event)" (retry)="retryDeepLink()" />
+}

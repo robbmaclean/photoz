@@ -1,0 +1,78 @@
+# Photoz — Apache configuration for the site root.
+#
+# This file lives in the web root (NOT inside photobooth/, which Photobooth-App
+# and rclone manage and may wipe). It:
+#   * serves the Angular single-page app with deep-link fallback,
+#   * exposes only the public API endpoints,
+#   * exposes only approved processed images from photobooth/, read-only,
+#   * blocks everything else (configs, dotfiles, raw captures, scripts).
+
+Options -Indexes -MultiViews
+DirectoryIndex index.html
+AddDefaultCharset utf-8
+
+<IfModule mod_mime.c>
+    AddType application/javascript .js .mjs
+    AddType image/webp .webp
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Robots-Tag "noindex, nofollow, noimageindex"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "same-origin"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+</IfModule>
+
+RewriteEngine On
+
+# Force HTTPS for real domain names (skips localhost, IPs and Docker service names).
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+RewriteCond %{HTTP_HOST} ^[^:]+\.[a-z]{2,}(:[0-9]+)?$ [NC]
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+# Block hidden files and folders anywhere (e.g. .env, .git, .htaccess), except .well-known.
+RewriteRule (^|/)\.(?!well-known(/|$)) - [R=404,L]
+
+# Photobooth-App media: only plain JPEG/PNG files in processed_full/ are public.
+# rclone temporary uploads (*.partial), raw captures, configs, etc. all return 404.
+RewriteRule ^photobooth/media/processed_full/[A-Za-z0-9][^/]*\.(jpe?g|png)$ - [NC,L]
+RewriteRule ^photobooth(/|$) - [R=404,L]
+
+# API: only the public endpoints are reachable.
+RewriteRule ^api/(photos|download|thumbnail)\.php$ - [L]
+RewriteRule ^api(/|$) - [R=404,L]
+
+# Real files (index.html, hashed JS/CSS bundles, favicon, robots.txt).
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^ - [L]
+
+# Missing asset-like paths get a real 404 instead of the app shell.
+RewriteRule \.[A-Za-z0-9]{1,5}$ - [R=404,L]
+
+# Everything else is an Angular route.
+RewriteRule ^ index.html [L]
+
+# Never execute anything inside the synchronised media directory.
+<If "%{REQUEST_URI} =~ m#^/photobooth/#">
+    SetHandler default-handler
+    <IfModule mod_headers.c>
+        Header set Content-Security-Policy "default-src 'none'; sandbox"
+        Header set Cache-Control "public, max-age=604800"
+    </IfModule>
+</If>
+
+<IfModule mod_headers.c>
+    # Angular bundles have content hashes in their names.
+    <FilesMatch "-[A-Za-z0-9]{8,}\.(js|css)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+    <Files "index.html">
+        Header set Cache-Control "no-cache"
+    </Files>
+</IfModule>
+
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml
+</IfModule>

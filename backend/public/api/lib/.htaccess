@@ -1,0 +1,2 @@
+# Defence in depth: library and configuration files are never served directly.
+Require all denied

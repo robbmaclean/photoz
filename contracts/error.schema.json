@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/error.schema.json",
+  "title": "ApiError",
+  "description": "Body returned by every API endpoint for 4xx/5xx responses.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["error"],
+  "properties": {
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "enum": ["invalid_photo", "photo_not_found", "method_not_allowed", "media_unavailable", "internal_error"]
+        },
+        "message": { "type": "string", "description": "Human-readable, safe to display." }
+      }
+    }
+  }
+}

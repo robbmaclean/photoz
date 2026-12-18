@@ -1,0 +1,105 @@
+/*
+ * Justified rows: every tile is sized by its aspect ratio (--ar) so rows share a
+ * common height and nothing is cropped. Tall photo strips and wide collages both
+ * keep their true shape.
+ */
+.grid {
+  --row-height: 140px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 600px) {
+  .grid {
+    --row-height: 200px;
+    gap: 8px;
+  }
+}
+
+@media (min-width: 1200px) {
+  .grid {
+    --row-height: 240px;
+  }
+}
+
+.tile {
+  position: relative;
+  flex: var(--ar) 1 calc(var(--ar) * var(--row-height));
+  min-width: 0;
+}
+
+/* Keeps the last row at its natural size instead of stretching it. */
+.grid-filler {
+  flex: 1000000 1 0;
+}
+
+.tile-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface);
+  cursor: zoom-in;
+}
+
+.tile-open img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: var(--ar);
+}
+
+.tile-download {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: #fff;
+  /* Large touch target, smaller visual circle. */
+  background: radial-gradient(circle, rgb(0 0 0 / 55%) 0 1rem, transparent 1.05rem);
+}
+
+.tile-download:hover {
+  background: radial-gradient(circle, rgb(0 0 0 / 80%) 0 1rem, transparent 1.05rem);
+}
+
+.state {
+  max-width: 26rem;
+  margin: 18vh auto 0;
+  padding: 0 1rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+.state h2 {
+  margin: 0.75rem 0 0.5rem;
+  color: var(--text);
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.state p {
+  margin: 0 0 1.25rem;
+}
+
+.state .spinner {
+  margin: 0 auto 0.75rem;
+}
+
+.state-icon {
+  font-size: 2rem;
+}
+
+.sentinel {
+  height: 1px;
+}
