@@ -179,9 +179,14 @@ jobs:
         run: |
           sleep 5
           curl -fsS -o /dev/null https://photoz.robbmaclean.com/
-          curl -fsS https://photoz.robbmaclean.com/api/photos.php | head -c 200; echo
+          curl -fsS https://photoz.robbmaclean.com/api/events.php | grep -q '"activeEventId"'
           code=$(curl -s -o /dev/null -w '%{http_code}' https://photoz.robbmaclean.com/photobooth/)
           test "$code" = 404 || { echo "photobooth/ should return 404, got $code" >&2; exit 1; }
+          # Warn (don't fail) while the public default admin PIN still works on the live site.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"pin":"1234"}' https://photoz.robbmaclean.com/api/session.php)
+          if [ "$code" = 200 ]; then
+            echo "::warning::The default admin PIN 1234 still works on the live site. Set adminPin in api/config.local.php on the server."
+          fi
           curl -fsS https://photoz.robbmaclean.com/ | grep -q "name=\"photoz-version\" content=\"$VERSION " \
             || { echo "Live site does not report version $VERSION" >&2; exit 1; }
 

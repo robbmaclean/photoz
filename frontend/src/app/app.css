@@ -15,12 +15,31 @@
 
 .app-title {
   display: flex;
-  align-items: center;
-  gap: 0.4rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  min-width: 0;
   margin: 0;
   font-size: 1.15rem;
   font-weight: 650;
   letter-spacing: -0.01em;
+}
+
+.app-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.app-event {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .app-status {
@@ -59,8 +78,48 @@
 
 /* Deliberately quiet: only useful when troubleshooting. */
 .app-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
   padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
   color: #71717a;
   font-size: 0.7rem;
   text-align: center;
+}
+
+.footer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.footer-link:hover {
+  color: var(--text);
+}
+
+.admin-dialog {
+  width: min(24rem, calc(100% - 2rem));
+  padding: 2rem 1rem 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.admin-dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+.admin-close {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
 }

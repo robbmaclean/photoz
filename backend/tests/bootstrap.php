@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 $lib = dirname(__DIR__) . '/public/api/lib';
-foreach (['Config', 'Photo', 'MediaUnavailableException', 'ImageValidator', 'MetadataCache', 'PhotoLibrary', 'Response', 'Thumbnailer', 'Api'] as $class) {
+foreach (['Config', 'Photo', 'MediaUnavailableException', 'ImageValidator', 'MetadataCache', 'PhotoLibrary', 'Response', 'Thumbnailer', 'JsonFile', 'Event', 'EventCatalog', 'EventStore', 'Session', 'PinGuard', 'Request', 'Api'] as $class) {
     require_once "{$lib}/{$class}.php";
 }
 

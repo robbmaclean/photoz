@@ -1,19 +1,22 @@
 import { DOCUMENT, DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { Photo } from './photo.model';
-import { PhotoApi } from './photo-api';
+import { PhotoApi, PhotoApiError } from './photo-api';
 import { mergePhotos } from './photo-list';
 import { PHOTOZ_CONFIG } from '../photoz.config';
 
-export type GalleryStatus = 'loading' | 'ready' | 'error';
+/** locked: the event needs a PIN. 
+ot-found: the event does not exist. */
+export type GalleryStatus = 'loading' | 'ready' | 'error' | 'locked' | 'not-found';
 export type ConnectionStatus = 'live' | 'reconnecting' | 'paused';
 
 /**
- * Holds the gallery and keeps it current with lightweight HTTP polling
+ * Holds one event's gallery and keeps it current with lightweight HTTP polling
  * (shared hosting cannot run WebSockets or server-sent events).
  *
  * - One request at a time: the next poll is scheduled only after the previous one settles.
  * - Polling pauses while the tab is hidden and runs immediately when it becomes visible.
  * - Failures back off exponentially up to `maxRetryDelayMs`.
+ * - A locked (PIN) or unknown event stops polling until `refresh()` is called again.
  */
 @Injectable({ providedIn: 'root' })
 export class PhotoStore {
@@ -31,6 +34,9 @@ export class PhotoStore {
   readonly connection = this.connectionSignal.asReadonly();
 
   private started = false;
+  private eventId: number | null = null;
+  /** Increments when the event changes so late responses for the previous event are ignored. */
+  private generation = 0;
   private inFlight = false;
   private failures = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -40,12 +46,24 @@ export class PhotoStore {
     inject(DestroyRef).onDestroy(() => this.stop());
   }
 
-  start(): void {
-    if (this.started) {
+  /** Starts (or switches) polling for an event. */
+  start(eventId: number): void {
+    if (this.started && this.eventId === eventId) {
       return;
     }
-    this.started = true;
-    this.document.addEventListener('visibilitychange', this.onVisibilityChange);
+    if (this.eventId !== eventId) {
+      this.eventId = eventId;
+      this.generation++;
+      this.inFlight = false;
+      this.failures = 0;
+      this.photosSignal.set([]);
+      this.statusSignal.set('loading');
+      this.connectionSignal.set('live');
+    }
+    if (!this.started) {
+      this.started = true;
+      this.document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
     void this.refresh();
   }
 
@@ -57,33 +75,52 @@ export class PhotoStore {
 
   /** Polls now unless a request is already running. Resolves when that poll settles. */
   async refresh(): Promise<void> {
-    if (!this.started || this.inFlight) {
+    const eventId = this.eventId;
+    if (!this.started || this.inFlight || eventId === null) {
       return;
     }
     this.clearTimer();
-    if (this.document.hidden) {
+    // Only background polling pauses: the first load and the load right after a PIN
+    // unlock always run (e.g. a link opened in a background tab).
+    const status = this.statusSignal();
+    if (this.document.hidden && (status === 'ready' || status === 'error')) {
       this.pause();
       return;
     }
 
     this.inFlight = true;
+    const generation = this.generation;
     try {
-      const photos = await this.api.fetchPhotos();
+      const photos = await this.api.fetchPhotos(eventId);
+      if (generation !== this.generation) {
+        return;
+      }
       if (photos) {
         this.photosSignal.update((current) => mergePhotos(current, photos));
       }
       this.failures = 0;
       this.statusSignal.set('ready');
       this.connectionSignal.set('live');
-    } catch {
+    } catch (error) {
+      if (generation !== this.generation) {
+        return;
+      }
+      if (error instanceof PhotoApiError && (error.status === 401 || error.status === 404)) {
+        this.photosSignal.set([]);
+        this.statusSignal.set(error.status === 401 ? 'locked' : 'not-found');
+        this.connectionSignal.set('live');
+        return;
+      }
       this.failures++;
       if (this.statusSignal() !== 'ready') {
         this.statusSignal.set('error');
       }
       this.connectionSignal.set('reconnecting');
     } finally {
-      this.inFlight = false;
-      this.scheduleNext();
+      if (generation === this.generation) {
+        this.inFlight = false;
+        this.scheduleNext();
+      }
     }
   }
 
@@ -97,7 +134,8 @@ export class PhotoStore {
   }
 
   private scheduleNext(): void {
-    if (!this.started) {
+    const status = this.statusSignal();
+    if (!this.started || status === 'locked' || status === 'not-found') {
       return;
     }
     if (this.document.hidden) {

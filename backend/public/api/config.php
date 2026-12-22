@@ -24,15 +24,40 @@ $config = [
     // Directory containing processed photos and collages (read-only for this app).
     'mediaDir' => $siteRoot . '/photobooth/media/processed_full',
 
-    // URL path (relative to the site root) where Apache serves mediaDir.
-    'mediaUrl' => 'photobooth/media/processed_full',
-
     // URL path (relative to the site root) of the PHP API.
     'apiUrl' => 'api',
 
     // Application-owned cache (image metadata + generated thumbnails).
     // Must NOT be inside the photobooth/ directory. Set to null to disable.
     'cacheDir' => dirname($siteRoot) . '/photoz-cache',
+
+    // Application-owned persistent data (event definitions, deleted-photo list,
+    // session signing key, PIN attempt log). Must NOT be inside photobooth/ or the web root.
+    'dataDir' => dirname($siteRoot) . '/photoz-data',
+
+    // Master PIN: unlocks every event and the admin tools (rename/edit/delete events).
+    // Set your own on the server in api/config.local.php, e.g. ['adminPin' => '4826'].
+    // The default 1234 is public: on a server it only works during the first 24 hours
+    // (from local/private network addresses it always works, for development).
+    'adminPin' => '1234',
+
+    // Events ("photo bursts"): a photo taken after the newest event's end starts a new event,
+    // which ends at eventEndHour:00 on the following morning in this time zone.
+    'timeZone' => 'America/Los_Angeles',
+    'eventEndHour' => 6,
+    'eventPinDigits' => 4,
+
+    // How long a PIN unlock lasts: admin unlocks last adminSessionHours; event unlocks last
+    // until the event ends, but at least eventSessionHours.
+    'adminSessionHours' => 12,
+    'eventSessionHours' => 12,
+
+    // Wrong-PIN throttling: per IP within pinAttemptWindowMinutes, and site-wide per hour.
+    // Reaching the site-wide limit locks PIN entry for pinGlobalLockoutMinutes, doubling on repeats.
+    'pinAttemptWindowMinutes' => 15,
+    'pinAttemptsPerIp' => 8,
+    'pinAttemptsGlobal' => 30,
+    'pinGlobalLockoutMinutes' => 60,
 
     // Lower-case file extensions that may be published.
     'extensions' => ['jpg', 'jpeg', 'png'],

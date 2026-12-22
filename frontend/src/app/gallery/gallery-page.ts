@@ -16,13 +16,17 @@ import {
   viewChild,
 } from '@angular/core';
 import { Location } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
+import { Title } from '@angular/platform-browser';
 import { Photo } from '../photos/photo.model';
 import { PhotoStore } from '../photos/photo-store';
 import { findRequestedPhoto } from '../photos/photo-list';
 import { PHOTOZ_CONFIG } from '../photoz.config';
 import { Icon } from '../shared/icon';
 import { PhotoViewer, ViewerView } from '../viewer/photo-viewer';
+import { PinPrompt } from '../shared/pin-prompt';
+import { EventStore } from '../events/event-store';
+import { eventTitle } from '../events/event-format';
 
 /** How far below the viewport the next batch of tiles starts rendering. */
 const LOAD_MORE_MARGIN_PX = 1500;
@@ -30,15 +34,23 @@ const LOAD_MORE_MARGIN_PX = 1500;
 @Component({
   selector: 'app-gallery-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, PhotoViewer],
+  imports: [Icon, PhotoViewer, PinPrompt, RouterLink],
   templateUrl: './gallery-page.html',
   styleUrl: './gallery-page.css',
 })
 export class GalleryPage {
-  /** Bound from the `?photo=` query parameter (QR code deep links). */
+  /** Bound from the `/events/:id` route parameter. */
+  readonly id = input<string>();
+  /** Bound from the `?photo=` query parameter (deep links). */
   readonly photo = input<string>();
 
   protected readonly store = inject(PhotoStore);
+  protected readonly events = inject(EventStore);
+  private readonly title = inject(Title);
+  protected readonly eventId = computed(() => {
+    const id = Number(this.id());
+    return Number.isInteger(id) && id > 0 ? id : null;
+  });
   private readonly config = inject(PHOTOZ_CONFIG);
   private readonly router = inject(Router);
   private readonly location = inject(Location);
@@ -58,7 +70,8 @@ export class GalleryPage {
 
   protected readonly viewerView = computed<ViewerView | null>(() => {
     const id = this.requestedId();
-    if (!id) {
+    const status = this.store.status();
+    if (!id || status === 'locked' || status === 'not-found') {
       return null;
     }
     const photos = this.store.photos();
@@ -76,7 +89,27 @@ export class GalleryPage {
   private readonly waitingForUpload = computed(() => this.viewerView()?.kind === 'waiting');
 
   constructor() {
-    this.store.start();
+    effect(() => {
+      const eventId = this.eventId();
+      untracked(() => {
+        this.events.currentEventId.set(eventId);
+        if (eventId === null) {
+          void this.router.navigate(['/'], { replaceUrl: true });
+          return;
+        }
+        this.visibleCount.set(this.config.pageSize);
+        this.store.start(eventId);
+        void this.events.load();
+      });
+    });
+    effect(() => {
+      const event = this.events.currentEvent();
+      this.title.setTitle(event ? `${eventTitle(event, this.config.timeZone)} · ${this.config.appName}` : this.config.appName);
+    });
+    this.destroyRef.onDestroy(() => {
+      this.store.stop();
+      this.events.currentEventId.set(null);
+    });
 
     // Depends only on the boolean, so gallery updates while waiting don't restart the timer.
     effect((onCleanup) => {
@@ -137,6 +170,11 @@ export class GalleryPage {
     if (next) {
       void this.router.navigate([], { queryParams: { photo: next.id }, replaceUrl: true });
     }
+  }
+
+  protected onUnlocked(): void {
+    void this.store.refresh();
+    void this.events.load();
   }
 
   protected retryDeepLink(): void {

@@ -1,0 +1,31 @@
+/**
+ * TypeScript mirror of contracts/event-list.schema.json and contracts/session.schema.json.
+ * event.model.spec.ts fails if these drift apart.
+ */
+export interface PhotoEvent {
+  /** Incrementing id; used in /events/{id}. */
+  id: number;
+  /** Empty unless an admin named the event (the UI then shows e.g. "Fall 2026"). */
+  name: string;
+  start: string;
+  end: string;
+  photoCount: number;
+  firstPhotoAt: string | null;
+  lastPhotoAt: string | null;
+  /** True when this browser may view the event's photos. */
+  unlocked: boolean;
+  /** Event PIN; only present for admin sessions. */
+  pin?: string;
+}
+
+export interface EventListResponse {
+  activeEventId: number | null;
+  admin: boolean;
+  unassignedPhotoCount: number;
+  events: PhotoEvent[];
+}
+
+export interface SessionResponse {
+  admin: boolean;
+  unlockedEventIds: number[];
+}

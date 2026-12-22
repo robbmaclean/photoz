@@ -24,6 +24,12 @@ const contentTypes: Record<Photo['contentType'], true> = { 'image/jpeg': true, '
 const errorCodes: Record<ApiErrorResponse['error']['code'], true> = {
   invalid_photo: true,
   photo_not_found: true,
+  invalid_request: true,
+  event_not_found: true,
+  locked: true,
+  wrong_pin: true,
+  too_many_attempts: true,
+  forbidden: true,
   method_not_allowed: true,
   media_unavailable: true,
   internal_error: true,

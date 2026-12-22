@@ -3,7 +3,7 @@
     {
       "id": "20261218-201530-collage.jpg",
       "filename": "20261218-201530-collage.jpg",
-      "url": "photobooth/media/processed_full/20261218-201530-collage.jpg?v=3f2a9c1b7d4e",
+      "url": "api/image.php?photo=20261218-201530-collage.jpg&v=3f2a9c1b7d4e",
       "downloadUrl": "api/download.php?photo=20261218-201530-collage.jpg&v=3f2a9c1b7d4e",
       "thumbnailUrl": "api/thumbnail.php?photo=20261218-201530-collage.jpg&v=3f2a9c1b7d4e",
       "takenAt": "2026-12-18T20:15:30Z",

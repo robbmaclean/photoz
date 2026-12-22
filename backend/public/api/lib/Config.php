@@ -6,20 +6,33 @@ namespace Photoz;
 
 final readonly class Config
 {
+    /** Public default from the repository; only usable locally or during the first 24 h on a server. */
+    public const DEFAULT_ADMIN_PIN = '1234';
+
     /**
      * @param list<string> $extensions
      */
     public function __construct(
         public string $mediaDir,
-        public string $mediaUrl,
         public string $apiUrl,
         public ?string $cacheDir,
+        public string $dataDir,
+        public string $adminPin = '1234',
         public array $extensions = ['jpg', 'jpeg', 'png'],
         public int $settleSeconds = 2,
         public int $minBytes = 1024,
         public bool $thumbnails = true,
         public int $thumbnailMaxSize = 720,
         public int $thumbnailQuality = 80,
+        public string $timeZone = 'America/Los_Angeles',
+        public int $eventEndHour = 6,
+        public int $eventPinDigits = 4,
+        public int $adminSessionHours = 12,
+        public int $eventSessionHours = 12,
+        public int $pinAttemptWindowMinutes = 15,
+        public int $pinAttemptsPerIp = 8,
+        public int $pinAttemptsGlobal = 30,
+        public int $pinGlobalLockoutMinutes = 60,
     ) {
     }
 
@@ -30,9 +43,10 @@ final readonly class Config
     {
         return new self(
             mediaDir: rtrim((string) $values['mediaDir'], '/\\'),
-            mediaUrl: trim((string) $values['mediaUrl'], '/'),
             apiUrl: trim((string) $values['apiUrl'], '/'),
             cacheDir: isset($values['cacheDir']) ? rtrim((string) $values['cacheDir'], '/\\') : null,
+            dataDir: rtrim((string) $values['dataDir'], '/\\'),
+            adminPin: (string) ($values['adminPin'] ?? '1234'),
             extensions: array_values(array_map(
                 static fn ($ext): string => strtolower((string) $ext),
                 (array) ($values['extensions'] ?? ['jpg', 'jpeg', 'png']),
@@ -42,6 +56,15 @@ final readonly class Config
             thumbnails: (bool) ($values['thumbnails'] ?? true),
             thumbnailMaxSize: (int) ($values['thumbnailMaxSize'] ?? 720),
             thumbnailQuality: (int) ($values['thumbnailQuality'] ?? 80),
+            timeZone: (string) ($values['timeZone'] ?? 'America/Los_Angeles'),
+            eventEndHour: (int) ($values['eventEndHour'] ?? 6),
+            eventPinDigits: max(4, min(9, (int) ($values['eventPinDigits'] ?? 4))),
+            adminSessionHours: (int) ($values['adminSessionHours'] ?? 12),
+            eventSessionHours: (int) ($values['eventSessionHours'] ?? 12),
+            pinAttemptWindowMinutes: (int) ($values['pinAttemptWindowMinutes'] ?? 15),
+            pinAttemptsPerIp: (int) ($values['pinAttemptsPerIp'] ?? 8),
+            pinAttemptsGlobal: (int) ($values['pinAttemptsGlobal'] ?? 30),
+            pinGlobalLockoutMinutes: (int) ($values['pinGlobalLockoutMinutes'] ?? 60),
         );
     }
 }

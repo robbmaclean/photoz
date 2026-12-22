@@ -6,8 +6,11 @@ namespace Photoz\Tests;
 
 use Photoz\Api;
 use Photoz\Config;
+use Photoz\EventStore;
+use Photoz\JsonFile;
 use Photoz\MetadataCache;
 use Photoz\PhotoLibrary;
+use Photoz\PinGuard;
 use Photoz\Thumbnailer;
 
 /**
@@ -20,6 +23,7 @@ trait MediaFixtures
     private string $cacheDir;
     /** Simulated "now"; files are settled unless a test moves this back. */
     private int $now;
+    private int $pinCounter = 0;
 
     protected function setUp(): void
     {
@@ -39,9 +43,9 @@ trait MediaFixtures
     {
         return Config::fromArray($overrides + [
             'mediaDir' => $this->mediaDir,
-            'mediaUrl' => 'photobooth/media/processed_full',
             'apiUrl' => 'api',
             'cacheDir' => $this->cacheDir,
+            'dataDir' => $this->root . '/data',
             'settleSeconds' => 2,
             'minBytes' => 100,
         ]);
@@ -54,11 +58,19 @@ trait MediaFixtures
         return new PhotoLibrary($config, new MetadataCache($config->cacheDir), fn (): int => $this->now);
     }
 
+    private function eventStore(array $overrides = []): EventStore
+    {
+        $config = $this->config($overrides);
+
+        // Predictable PINs (1001, 1002, ...) shared by all stores within a test.
+        return new EventStore($config, new JsonFile($config->dataDir . '/events.json'), fn (): string => sprintf('%04d', 1000 + ++$this->pinCounter));
+    }
+
     private function api(array $overrides = []): Api
     {
         $config = $this->config($overrides);
 
-        return new Api($config, $this->library($overrides), new Thumbnailer($config));
+        return new Api($config, $this->library($overrides), new Thumbnailer($config), $this->eventStore($overrides), PinGuard::forConfig($config));
     }
 
     /** Creates a real JPEG or PNG and sets its modification time. */

@@ -14,6 +14,8 @@ export interface PhotozConfig {
   deepLinkTimeoutMs: number;
   /** Number of gallery tiles rendered at a time (more load while scrolling). */
   pageSize: number;
+  /** Time zone of the photo booth; event dates, seasons and editing use it (match the backend's timeZone). */
+  timeZone: string;
 }
 
 export const DEFAULT_PHOTOZ_CONFIG: PhotozConfig = {
@@ -23,6 +25,7 @@ export const DEFAULT_PHOTOZ_CONFIG: PhotozConfig = {
   maxRetryDelayMs: 30000,
   deepLinkTimeoutMs: 2 * 60 * 1000,
   pageSize: 60,
+  timeZone: 'America/Los_Angeles',
 };
 
 export const PHOTOZ_CONFIG = new InjectionToken<PhotozConfig>('PhotozConfig', {

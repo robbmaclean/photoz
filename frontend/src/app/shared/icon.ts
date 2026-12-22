@@ -1,6 +1,18 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
-export type IconName = 'download' | 'share' | 'close' | 'back' | 'previous' | 'next' | 'camera';
+export type IconName =
+  | 'download'
+  | 'share'
+  | 'close'
+  | 'back'
+  | 'previous'
+  | 'next'
+  | 'camera'
+  | 'lock'
+  | 'unlock'
+  | 'archive'
+  | 'edit'
+  | 'trash';
 
 /** Small inline SVG icon set (no icon library). Decorative: label the parent control instead. */
 @Component({
@@ -21,6 +33,11 @@ export type IconName = 'download' | 'share' | 'close' | 'back' | 'previous' | 'n
           <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/>
           <circle cx="12" cy="13" r="3"/>
         }
+        @case ('lock') { <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/> }
+        @case ('unlock') { <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/> }
+        @case ('archive') { <rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/> }
+        @case ('edit') { <path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/> }
+        @case ('trash') { <path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/> }
       }
     </svg>
   `,

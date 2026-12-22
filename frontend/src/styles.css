@@ -23,8 +23,17 @@ body {
 }
 
 /* Lock page scrolling behind the photo viewer. */
-html:has(dialog[open]) {
+html:has(dialog.viewer[open]) {
   overflow: hidden;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 img {

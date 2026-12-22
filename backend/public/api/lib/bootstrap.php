@@ -19,6 +19,13 @@ require_once __DIR__ . '/MetadataCache.php';
 require_once __DIR__ . '/PhotoLibrary.php';
 require_once __DIR__ . '/Response.php';
 require_once __DIR__ . '/Thumbnailer.php';
+require_once __DIR__ . '/JsonFile.php';
+require_once __DIR__ . '/Event.php';
+require_once __DIR__ . '/EventCatalog.php';
+require_once __DIR__ . '/EventStore.php';
+require_once __DIR__ . '/Session.php';
+require_once __DIR__ . '/PinGuard.php';
+require_once __DIR__ . '/Request.php';
 require_once __DIR__ . '/Api.php';
 
 set_exception_handler(static function (\Throwable $e): void {
@@ -36,16 +43,16 @@ function photoz_api(): \Photoz\Api
         $config,
         new \Photoz\PhotoLibrary($config, new \Photoz\MetadataCache($config->cacheDir)),
         new \Photoz\Thumbnailer($config),
+        \Photoz\EventStore::forConfig($config),
+        \Photoz\PinGuard::forConfig($config),
     );
 }
 
-function photoz_method(): string
+/** Builds the request, runs one Api method and sends the response. */
+function photoz_handle(string $method): void
 {
-    return strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-}
-
-function photoz_send(\Photoz\Response $response): void
-{
+    $request = \Photoz\Request::fromGlobals();
+    $response = photoz_api()->{$method}($request);
     header('X-Robots-Tag: noindex, nofollow, noimageindex');
-    $response->send(photoz_method() !== 'HEAD');
+    $response->send($request->method !== 'HEAD');
 }

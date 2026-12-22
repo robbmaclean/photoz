@@ -12,6 +12,18 @@
       <button type="button" class="button primary" (click)="store.refresh()">Try again</button>
     </div>
   }
+  @case ('locked') {
+    <div class="state">
+      <app-pin-prompt [eventId]="eventId()" heading="These photos are private" (unlocked)="onUnlocked()" />
+    </div>
+  }
+  @case ('not-found') {
+    <div class="state" role="alert">
+      <h2>This event doesn't exist</h2>
+      <p>It may have been removed.</p>
+      <a class="button primary" routerLink="/archive">Browse the photo archive</a>
+    </div>
+  }
   @default {
     @if (store.photos().length === 0) {
       <div class="state">

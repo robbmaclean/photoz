@@ -5,52 +5,226 @@ declare(strict_types=1);
 namespace Photoz\Tests;
 
 use Photoz\Api;
+use Photoz\Request;
+use Photoz\Response;
 use PHPUnit\Framework\TestCase;
 
 final class ApiTest extends TestCase
 {
     use MediaFixtures;
 
-    public function testListReturnsJsonWithEtag(): void
+    private function get(string $method, array $query = [], ?string $cookie = null, ?string $ifNoneMatch = null): Response
+    {
+        return $this->api()->{$method}(new Request('GET', $query, sessionCookie: $cookie, ifNoneMatch: $ifNoneMatch, now: $this->now));
+    }
+
+    private function post(string $method, array $body, ?string $cookie = null, string $ip = '10.0.0.1'): Response
+    {
+        return $this->api()->{$method}(new Request('POST', [], (string) json_encode($body), $cookie, contentType: 'application/json', ip: $ip, now: $this->now));
+    }
+
+    /** Unlocks with a PIN and returns the session cookie value. */
+    private function unlock(string $pin, ?int $eventId = null, ?string $cookie = null): string
+    {
+        $response = $this->post('session', ['pin' => $pin, 'eventId' => $eventId], $cookie);
+        $this->assertSame(200, $response->status, $response->body);
+        preg_match('/^photoz_session=([^;]*)/', $response->headers['Set-Cookie'], $m);
+
+        return $m[1];
+    }
+
+    private function json(Response $response): array
+    {
+        return json_decode($response->body, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    public function testEventsListIsPublicButHidesPins(): void
+    {
+        $this->addImage('a.jpg', 1_700_000_000);
+
+        $data = $this->json($this->get('listEvents'));
+
+        $this->assertSame(1, $data['activeEventId']);
+        $this->assertFalse($data['admin']);
+        $this->assertSame(1, $data['events'][0]['photoCount']);
+        $this->assertSame('', $data['events'][0]['name']);
+        $this->assertFalse($data['events'][0]['unlocked']);
+        $this->assertArrayNotHasKey('pin', $data['events'][0]);
+    }
+
+    public function testAdminSeesEventPins(): void
+    {
+        $this->addImage('a.jpg');
+        $cookie = $this->unlock('1234');
+
+        $data = $this->json($this->get('listEvents', cookie: $cookie));
+
+        $this->assertTrue($data['admin']);
+        $this->assertSame('1001', $data['events'][0]['pin']);
+        $this->assertTrue($data['events'][0]['unlocked']);
+    }
+
+    public function testPhotosRequireAnUnlockedEvent(): void
     {
         $this->addImage('a b.jpg', 1_700_000_000);
+        $this->get('listEvents');
 
-        $response = $this->api()->listPhotos('GET', null);
-        $data = json_decode($response->body, true, flags: JSON_THROW_ON_ERROR);
+        $locked = $this->get('listPhotos', ['event' => '1']);
+        $this->assertSame(401, $locked->status);
+        $this->assertSame('locked', $this->json($locked)['error']['code']);
+
+        $cookie = $this->unlock('1001', 1);
+        $response = $this->get('listPhotos', ['event' => '1'], $cookie);
+        $photo = $this->json($response)['photos'][0];
 
         $this->assertSame(200, $response->status);
-        $this->assertSame('application/json; charset=utf-8', $response->headers['Content-Type']);
-        $this->assertSame('no-cache', $response->headers['Cache-Control']);
-        $this->assertMatchesRegularExpression('/^"[0-9a-f]{32}"$/', $response->headers['ETag']);
-        $photo = $data['photos'][0];
+        $this->assertSame('private, no-cache', $response->headers['Cache-Control']);
         $this->assertSame('a b.jpg', $photo['id']);
         $this->assertSame('2023-11-14T22:13:20Z', $photo['takenAt']);
-        $this->assertStringStartsWith('photobooth/media/processed_full/a%20b.jpg?v=', $photo['url']);
-        $this->assertSame('api/download.php?photo=a%20b.jpg&v=' . $photo['revision'], $photo['downloadUrl']);
+        $this->assertStringStartsWith('api/image.php?photo=a%20b.jpg&v=', $photo['url']);
         $this->assertStringNotContainsString($this->root, $response->body, 'must not expose filesystem paths');
+    }
+
+    public function testEventPinOnlyUnlocksItsOwnEvent(): void
+    {
+        $this->addImage('old.jpg', 1_700_000_000);
+        $this->addImage('new.jpg', 1_700_500_000);
+        $this->get('listEvents');
+
+        $cookie = $this->unlock('1001', 1);
+
+        $this->assertSame(200, $this->get('listPhotos', ['event' => '1'], $cookie)->status);
+        $this->assertSame(401, $this->get('listPhotos', ['event' => '2'], $cookie)->status);
+        $this->assertSame(401, $this->get('image', ['photo' => 'new.jpg'], $cookie)->status);
+        $this->assertSame(403, $this->post('session', ['pin' => '1001', 'eventId' => 2])->status);
+    }
+
+    public function testEventUnlockLastsUntilTheEventEndsButAtLeastTwelveHours(): void
+    {
+        $this->addImage('a.jpg', 1_700_000_000);
+        $this->get('listEvents');
+        $cookie = $this->unlock('1001', 1);
+
+        $this->now += 11 * 3600;
+        $this->assertSame(200, $this->get('listPhotos', ['event' => '1'], $cookie)->status);
+        $this->now += 2 * 3600;
+        $this->assertSame(401, $this->get('listPhotos', ['event' => '1'], $cookie)->status);
+    }
+
+    public function testTamperedCookieIsIgnored(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+        $cookie = $this->unlock('1001', 1);
+        [$payload, $signature] = explode('.', $cookie);
+        $forged = rtrim(strtr(base64_encode('{"a":9999999999,"e":{}}'), '+/', '-_'), '=') . '.' . $signature;
+
+        $this->assertSame(401, $this->get('listPhotos', ['event' => '1'], $forged)->status);
+    }
+
+    public function testWrongPinsAreThrottled(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+        for ($i = 0; $i < 8; $i++) {
+            $this->assertSame(403, $this->post('session', ['pin' => '0000', 'eventId' => 1])->status);
+        }
+
+        $blocked = $this->post('session', ['pin' => '1001', 'eventId' => 1]);
+        $this->assertSame(429, $blocked->status);
+        $this->assertSame(200, $this->post('session', ['pin' => '1001', 'eventId' => 1], ip: '10.0.0.2')->status, 'other visitors are unaffected');
+
+        $this->now += 16 * 60;
+        $this->assertSame(200, $this->post('session', ['pin' => '1001', 'eventId' => 1])->status, 'throttle expires');
+    }
+
+    public function testCorrectPinDoesNotResetFailures(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+        for ($i = 0; $i < 7; $i++) {
+            $this->post('session', ['pin' => '0000', 'eventId' => 1]);
+        }
+        $this->assertSame(200, $this->post('session', ['pin' => '1001', 'eventId' => 1])->status);
+        $this->assertSame(403, $this->post('session', ['pin' => '0000', 'eventId' => 1])->status);
+        $this->assertSame(429, $this->post('session', ['pin' => '1001', 'eventId' => 1])->status, 'still blocked after 8 failures');
+    }
+
+    public function testSiteWideLockoutEscalates(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+        $guess = function (int $n): void {
+            for ($i = 0; $i < $n; $i++) {
+                $this->post('session', ['pin' => '0000', 'eventId' => 1], ip: "203.0.113.{$i}");
+            }
+        };
+
+        $guess(30); // distributed guessing from 30 addresses
+        $this->assertSame(429, $this->post('session', ['pin' => '1001', 'eventId' => 1], ip: '198.51.100.7')->status);
+
+        $this->now += 61 * 60;
+        $this->assertSame(200, $this->post('session', ['pin' => '1001', 'eventId' => 1], ip: '198.51.100.7')->status, 'first lockout lasts 1 h');
+
+        $guess(30);
+        $this->now += 61 * 60;
+        $this->assertSame(429, $this->post('session', ['pin' => '1001', 'eventId' => 1], ip: '198.51.100.7')->status, 'second lockout lasts 2 h');
+        $this->now += 60 * 60;
+        $this->assertSame(200, $this->post('session', ['pin' => '1001', 'eventId' => 1], ip: '198.51.100.7')->status);
+    }
+
+    public function testDefaultAdminPinOnlyWorksLocallyOrDuringTheFirstDay(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+        $public = '198.51.100.20';
+
+        $this->assertSame(200, $this->post('session', ['pin' => '1234'], ip: $public)->status, 'grace period after install');
+
+        $this->now += 25 * 3600;
+        $refused = $this->post('session', ['pin' => '1234'], ip: $public);
+        $this->assertSame(403, $refused->status);
+        $this->assertSame('forbidden', $this->json($refused)['error']['code']);
+        $this->assertSame(200, $this->post('session', ['pin' => '1234'], ip: '192.168.1.5')->status, 'local network (dev)');
+
+        $custom = $this->api(['adminPin' => '4826'])->session(new Request('POST', [], '{"pin":"4826"}', contentType: 'application/json', ip: $public, now: $this->now));
+        $this->assertSame(200, $custom->status);
+        $this->assertSame(403, $this->api(['adminPin' => '4826'])->session(new Request('POST', [], '{"pin":"1234"}', contentType: 'application/json', ip: '192.168.1.5', now: $this->now))->status);
+    }
+
+    public function testAdminLockKeepsEventUnlocks(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+        $cookie = $this->unlock('1001', 1);
+        $cookie = $this->unlock('1234', cookie: $cookie);
+
+        $response = $this->post('session', ['action' => 'lock'], $cookie);
+        preg_match('/^photoz_session=([^;]*)/', $response->headers['Set-Cookie'], $m);
+
+        $this->assertSame(['admin' => false, 'unlockedEventIds' => [1]], $this->json($response));
+        $this->assertSame(200, $this->get('listPhotos', ['event' => '1'], $m[1])->status);
+    }
+
+    public function testSessionRequiresJson(): void
+    {
+        $response = $this->api()->session(new Request('POST', [], 'pin=1234', contentType: 'application/x-www-form-urlencoded'));
+        $this->assertSame(400, $response->status);
     }
 
     public function testMatchingEtagReturns304WithoutBody(): void
     {
         $this->addImage('a.jpg');
-        $etag = $this->api()->listPhotos('GET', null)->headers['ETag'];
+        $this->get('listEvents');
+        $cookie = $this->unlock('1234');
+        $etag = $this->get('listPhotos', ['event' => '1'], $cookie)->headers['ETag'];
 
-        $response = $this->api()->listPhotos('GET', $etag);
+        $response = $this->get('listPhotos', ['event' => '1'], $cookie, $etag);
         $this->assertSame(304, $response->status);
         $this->assertSame('', $response->body);
-        $this->assertSame($etag, $response->headers['ETag']);
-    }
 
-    public function testEtagChangesWhenPhotosChange(): void
-    {
-        $this->addImage('a.jpg');
-        $etag = $this->api()->listPhotos('GET', null)->headers['ETag'];
-
-        $this->addImage('b.jpg');
-        $response = $this->api()->listPhotos('GET', $etag);
-
-        $this->assertSame(200, $response->status);
-        $this->assertNotSame($etag, $response->headers['ETag']);
+        $this->addImage('b.jpg', 1_700_000_100);
+        $this->assertSame(200, $this->get('listPhotos', ['event' => '1'], $cookie, $etag)->status);
     }
 
     public function testEtagComparisonToleratesCompressionSuffixesAndWeakTags(): void
@@ -61,84 +235,164 @@ final class ApiTest extends TestCase
         $this->assertFalse(Api::etagMatches('"abcd"', '"abc"'));
     }
 
-    public function testEmptyGallery(): void
+    public function testEmptyGalleryHasNoEvents(): void
     {
-        $response = $this->api()->listPhotos('GET', null);
-        $this->assertSame(['photos' => []], json_decode($response->body, true));
+        $this->assertSame(['activeEventId' => null, 'admin' => false, 'unassignedPhotoCount' => 0, 'events' => []], $this->json($this->get('listEvents')));
+    }
+
+    public function testInvalidAndUnknownEvents(): void
+    {
+        $this->assertSame(400, $this->get('listPhotos')->status);
+        $this->assertSame(400, $this->get('listPhotos', ['event' => '../1'])->status);
+        $this->assertSame(404, $this->get('listPhotos', ['event' => '99'])->status);
     }
 
     public function testMissingMediaDirectoryReturns503(): void
     {
-        $response = $this->api(['mediaDir' => $this->root . '/missing'])->listPhotos('GET', null);
+        $response = $this->api(['mediaDir' => $this->root . '/missing'])->listEvents(new Request());
         $this->assertSame(503, $response->status);
-        $this->assertSame('media_unavailable', json_decode($response->body, true)['error']['code']);
         $this->assertStringNotContainsString($this->root, $response->body);
     }
 
-    public function testRejectsNonGetMethods(): void
+    public function testRejectsUnsupportedMethods(): void
     {
-        $response = $this->api()->listPhotos('POST', null);
+        $response = $this->api()->listPhotos(new Request('POST'));
         $this->assertSame(405, $response->status);
         $this->assertSame('GET, HEAD', $response->headers['Allow']);
-        $this->assertSame(405, $this->api()->download('DELETE', 'a.jpg')->status);
+        $this->assertSame(405, $this->api()->download(new Request('DELETE', ['photo' => 'a.jpg']))->status);
+        $this->assertSame(405, $this->api()->changeEvent(new Request('GET'))->status);
     }
 
-    public function testDownloadStreamsOriginalAsAttachment(): void
+    public function testLocateFindsTheEventOfAPhoto(): void
+    {
+        $this->addImage('old.jpg', 1_700_000_000);
+        $this->addImage('New.JPG', 1_700_500_000);
+
+        $this->assertSame(['eventId' => 2], $this->json($this->get('locate', ['photo' => 'New.JPG'])));
+        $this->assertSame(['eventId' => 2], $this->json($this->get('locate', ['photo' => 'new.jpg'])));
+        $this->assertSame(404, $this->get('locate', ['photo' => 'missing.jpg'])->status);
+        $this->assertSame(400, $this->get('locate', ['photo' => '../old.jpg'])->status);
+    }
+
+    public function testImagesDownloadsAndThumbnailsRequireUnlock(): void
     {
         $path = $this->addImage('photo.jpg');
+        $this->get('listEvents');
 
-        $response = $this->api()->download('GET', 'photo.jpg');
+        foreach (['image', 'download', 'thumbnail'] as $endpoint) {
+            $this->assertSame(401, $this->get($endpoint, ['photo' => 'photo.jpg'])->status, $endpoint);
+        }
 
-        $this->assertSame(200, $response->status);
-        $this->assertSame(realpath($path), $response->file);
-        $this->assertSame('image/jpeg', $response->headers['Content-Type']);
-        $this->assertSame((string) filesize($path), $response->headers['Content-Length']);
-        $this->assertSame('attachment; filename="photo.jpg"; filename*=UTF-8\'\'photo.jpg', $response->headers['Content-Disposition']);
-        $this->assertSame('nosniff', $response->headers['X-Content-Type-Options']);
+        $cookie = $this->unlock('1001', 1);
+        $image = $this->get('image', ['photo' => 'photo.jpg'], $cookie);
+        $download = $this->get('download', ['photo' => 'photo.jpg'], $cookie);
+
+        $this->assertSame(realpath($path), $image->file);
+        $this->assertSame('private, max-age=86400', $image->headers['Cache-Control']);
+        $this->assertSame('attachment; filename="photo.jpg"; filename*=UTF-8\'\'photo.jpg', $download->headers['Content-Disposition']);
+        $this->assertSame('nosniff', $download->headers['X-Content-Type-Options']);
     }
 
     public function testDownloadRejectsUnsafeNames(): void
     {
         file_put_contents($this->root . '/secret.jpg', self::imageBytes('jpg'));
         touch($this->root . '/secret.jpg', 1_700_000_000);
+        $cookie = $this->unlock('1234');
 
         foreach (['../secret.jpg', '../../../../../etc/passwd', 'x.php', null, ['a']] as $name) {
-            $response = $this->api()->download('GET', $name);
+            $response = $this->get('download', ['photo' => $name], $cookie);
             $this->assertSame(400, $response->status);
             $this->assertNull($response->file);
         }
     }
 
-    public function testDownloadOfMissingOrIncompletePhotoIs404(): void
+    public function testMissingOrIncompletePhotoIs404(): void
     {
-        $this->assertSame(404, $this->api()->download('GET', 'missing.jpg')->status);
+        $cookie = $this->unlock('1234');
+        $this->assertSame(404, $this->get('download', ['photo' => 'missing.jpg'], $cookie)->status);
 
         file_put_contents($this->mediaDir . '/broken.jpg', substr(self::imageBytes('jpg', 300, 300), 0, 600));
         touch($this->mediaDir . '/broken.jpg', 1_700_000_000);
-        $this->assertSame(404, $this->api()->download('GET', 'broken.jpg')->status);
+        $this->assertSame(404, $this->get('image', ['photo' => 'broken.jpg'], $cookie)->status);
     }
 
     public function testThumbnailIsGeneratedInCacheDirectory(): void
     {
         $this->addImage('big.png', 1_700_000_000, 1600, 400);
+        $this->get('listEvents');
+        $cookie = $this->unlock('1234');
 
-        $response = $this->api(['thumbnailMaxSize' => 200])->thumbnail('GET', 'big.png');
+        $response = $this->api(['thumbnailMaxSize' => 200])->thumbnail(new Request('GET', ['photo' => 'big.png'], sessionCookie: $cookie, now: $this->now));
 
         $this->assertSame(200, $response->status);
-        $this->assertSame('image/jpeg', $response->headers['Content-Type']);
         $this->assertStringStartsWith($this->cacheDir . '/thumbnails/', (string) $response->file);
         [$width, $height] = getimagesize((string) $response->file);
         $this->assertSame([200, 50], [$width, $height]);
-        $this->assertSame(['big.png'], array_values(array_diff(scandir($this->mediaDir), ['.', '..'])));
     }
 
-    public function testThumbnailFallsBackToOriginalWithoutCache(): void
+    public function testOnlyAdminsCanChangeEvents(): void
     {
         $this->addImage('a.jpg');
+        $this->get('listEvents');
+        $eventCookie = $this->unlock('1001', 1);
 
-        $response = $this->api(['cacheDir' => null])->thumbnail('GET', 'a.jpg');
+        $body = ['id' => 1, 'action' => 'update', 'name' => 'Party', 'start' => '2023-11-14T00:00:00Z', 'end' => '2023-11-15T00:00:00Z'];
+        $this->assertSame(403, $this->post('changeEvent', $body)->status);
+        $this->assertSame(403, $this->post('changeEvent', $body, $eventCookie)->status);
+        $this->assertSame(403, $this->post('changeEvent', ['id' => 1, 'action' => 'delete'], $eventCookie)->status);
+        $this->assertFileExists($this->mediaDir . '/a.jpg');
+    }
 
-        $this->assertSame(302, $response->status);
-        $this->assertStringStartsWith('../photobooth/media/processed_full/a.jpg?v=', $response->headers['Location']);
+    public function testAdminCanRenameAndRescheduleAnEvent(): void
+    {
+        $this->addImage('a.jpg', 1_700_000_000);
+        $this->get('listEvents');
+        $cookie = $this->unlock('1234');
+
+        $response = $this->post('changeEvent', [
+            'id' => 1, 'action' => 'update', 'name' => "  Smith\u{0007} Wedding ",
+            'start' => '2023-11-14T12:00:00-08:00', 'end' => '2023-11-15T02:00:00-08:00',
+        ], $cookie);
+        $event = $this->json($this->get('listEvents', cookie: $cookie))['events'][0];
+
+        $this->assertSame(200, $response->status);
+        $this->assertSame('Smith  Wedding', $event['name']);
+        $this->assertSame('2023-11-14T20:00:00Z', $event['start']);
+        $this->assertSame('2023-11-15T10:00:00Z', $event['end']);
+    }
+
+    public function testEventUpdateValidation(): void
+    {
+        $cookie = $this->unlock('1234');
+        $base = ['id' => 1, 'action' => 'update', 'name' => 'x', 'start' => '2023-11-15T00:00:00Z', 'end' => '2023-11-14T00:00:00Z'];
+
+        $this->assertSame(400, $this->post('changeEvent', $base, $cookie)->status, 'end before start');
+        $this->assertSame(400, $this->post('changeEvent', ['end' => 'tomorrow'] + $base, $cookie)->status);
+        $this->assertSame(400, $this->post('changeEvent', ['name' => str_repeat('x', 81), 'end' => '2023-11-16T00:00:00Z'] + $base, $cookie)->status);
+        $this->assertSame(404, $this->post('changeEvent', ['id' => 9, 'end' => '2023-11-16T00:00:00Z'] + $base, $cookie)->status);
+    }
+
+    public function testAdminCanDeleteAnEventAndItsPhotos(): void
+    {
+        $this->addImage('old.jpg', 1_700_000_000);
+        $this->addImage('new1.jpg', 1_700_500_000);
+        $this->addImage('new2.jpg', 1_700_500_100);
+        $cookie = $this->unlock('1234');
+        $this->get('listEvents');
+
+        $response = $this->post('changeEvent', ['id' => 2, 'action' => 'delete'], $cookie);
+
+        $this->assertSame(['deletedPhotos' => 2], $this->json($response));
+        $this->assertFileDoesNotExist($this->mediaDir . '/new1.jpg');
+        $this->assertFileExists($this->mediaDir . '/old.jpg');
+        $events = $this->json($this->get('listEvents', cookie: $cookie));
+        $this->assertSame([1], array_column($events['events'], 'id'));
+        $this->assertSame(1, $events['activeEventId']);
+
+        // Photobooth-App's sync re-uploads the file: it stays hidden and does not start a new event.
+        $this->addImage('new1.jpg', 1_700_500_000);
+        $events = $this->json($this->get('listEvents', cookie: $cookie));
+        $this->assertSame([1], array_column($events['events'], 'id'));
+        $this->assertSame(404, $this->get('image', ['photo' => 'new1.jpg'], $cookie)->status);
     }
 }

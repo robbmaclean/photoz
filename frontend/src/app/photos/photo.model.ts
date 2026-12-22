@@ -28,7 +28,18 @@ export interface PhotoListResponse {
 
 export interface ApiErrorResponse {
   error: {
-    code: 'invalid_photo' | 'photo_not_found' | 'method_not_allowed' | 'media_unavailable' | 'internal_error';
+    code:
+      | 'invalid_photo'
+      | 'photo_not_found'
+      | 'invalid_request'
+      | 'event_not_found'
+      | 'locked'
+      | 'wrong_pin'
+      | 'too_many_attempts'
+      | 'forbidden'
+      | 'method_not_allowed'
+      | 'media_unavailable'
+      | 'internal_error';
     message: string;
   };
 }

@@ -97,6 +97,23 @@ final class PhotoLibraryTest extends TestCase
         $this->assertSame(['fresh.jpg'], $this->listedNames());
     }
 
+    public function testIncompleteResultIsNotCachedForRecentlyChangedFiles(): void
+    {
+        $path = $this->mediaDir . '/late.jpg';
+        file_put_contents($path, str_repeat("\0", 2000));
+        touch($path, 1_700_000_000);
+
+        $this->now = time() + 5; // settled, but changed less than a minute ago
+        $this->assertSame([], $this->listedNames());
+        $cache = json_decode((string) @file_get_contents($this->cacheDir . '/metadata-v1.json'), true) ?? [];
+        $this->assertArrayNotHasKey('late.jpg', $cache, 'must be re-validated on the next poll');
+
+        $this->now = time() + 120;
+        $this->listedNames();
+        $cache = json_decode((string) file_get_contents($this->cacheDir . '/metadata-v1.json'), true);
+        $this->assertFalse($cache['late.jpg']['valid'], 'older broken files are cached to avoid re-reading them');
+    }
+
     public function testRemovedFilesDisappear(): void
     {
         $this->addImage('a.jpg');

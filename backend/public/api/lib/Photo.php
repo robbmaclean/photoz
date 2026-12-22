@@ -30,15 +30,18 @@ final readonly class Photo
     {
         $encodedName = rawurlencode($this->filename);
         $version = rawurlencode($this->revision);
+        // Originals are served through PHP (api/image.php) so access can be checked;
+        // Apache never serves photobooth/ directly.
+        $imageUrl = "{$config->apiUrl}/image.php?photo={$encodedName}&v={$version}";
 
         return [
             'id' => $this->filename,
             'filename' => $this->filename,
-            'url' => "{$config->mediaUrl}/{$encodedName}?v={$version}",
+            'url' => $imageUrl,
             'downloadUrl' => "{$config->apiUrl}/download.php?photo={$encodedName}&v={$version}",
             'thumbnailUrl' => $config->thumbnails
                 ? "{$config->apiUrl}/thumbnail.php?photo={$encodedName}&v={$version}"
-                : "{$config->mediaUrl}/{$encodedName}?v={$version}",
+                : $imageUrl,
             'takenAt' => gmdate('Y-m-d\TH:i:s\Z', $this->modifiedAt),
             'size' => $this->size,
             'width' => $this->width,

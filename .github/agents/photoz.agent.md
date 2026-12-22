@@ -37,7 +37,7 @@ continue development (features, fixes, maintenance) without regressing anything 
   remote files (no `--delete`) and must never touch `photobooth/`.
 - Never use real personal photos in tests or upload them anywhere; use `samples/` or generated images.
 
-## Hard constraints (from the requirements)
+## Hard constraints (from the requirements, plus owner decisions since)
 
 - **Docker is the only dev/build/test environment.** Never run or install node, npm, ng, php or composer on the
   host. Use `docker compose ...` for everything. The host is Windows (PowerShell), but nothing may depend on a
@@ -45,17 +45,21 @@ continue development (features, fixes, maintenance) without regressing anything 
 - **Production = DreamHost Shared Unlimited**: static Angular build + PHP 8.4 + Apache `.htaccess`. No Node
   server, no database, no WebSockets/SSE, no background processes, no Redis/queues, no paid services.
 - **`photobooth/` is externally managed** by Photobooth-App + rclone (may delete/replace files). Never put code,
-  config, caches or metadata in it; never modify, move or delete uploaded photos; deployments must never
-  overwrite or remove it. Security rules live in the web-root `.htaccess`, not inside `photobooth/`.
-- **Security:** treat `?photo=` filenames as identifiers, not paths; prevent traversal and symlink escape; only
-  approved processed images and the 3 API endpoints are publicly reachable; no stack traces, absolute paths or
-  config exposure; nothing executable in the media directory; noindex everywhere; no analytics/tracking.
+  config, caches or metadata in it; deployments must never overwrite or remove it. Security rules live in the
+  web-root `.htaccess`, not inside `photobooth/`. Uploaded photos are read-only **except** the owner-requested
+  admin "delete event" action (see Events), which unlinks that event's validated files.
+- **Requirement changes since docs/requirements.md** (owner decisions, they override the doc):
+  events + archive, PIN protection (event PINs + admin PIN — "light security, PIN not password"), admin
+  edit/delete of events, deleting photo files on event delete, version in the footer, GitHub Actions deploy.
+- **Security:** treat `?photo=` filenames as identifiers, not paths; prevent traversal and symlink escape; photos
+  are only reachable through the API after a PIN unlock (`photobooth/` is always 404); no stack traces, absolute
+  paths or config exposure; nothing executable in the media directory; noindex everywhere; no analytics/tracking.
 - **Frontend rules:** latest Angular, standalone components, signals, strict TypeScript, plain CSS, inline SVG
   icons. No Angular Material/Bootstrap/Tailwind/NgRx/Nx, no SSR.
-- **Backend rules:** native PHP 8.4, no framework, read-only access to uploaded media, filesystem is the source
-  of truth (no state between requests).
-- **Out of scope** unless the owner asks: accounts/auth, admin pages, database, session grouping, likes,
-  comments, analytics, printing, retention/deletion, photo editing.
+- **Backend rules:** native PHP 8.4, no framework, filesystem + small JSON files in `dataDir` are the only state
+  (no database, nothing in memory between requests).
+- **Out of scope** unless the owner asks: user accounts/passwords, database, likes, comments, analytics,
+  printing, automatic retention, photo editing.
 
 ## Current implementation (what exists and why)
 
@@ -67,46 +71,92 @@ continue development (features, fixes, maintenance) without regressing anything 
 ### Layout
 - `frontend/src/app/`
   - `photoz.config.ts` — frontend settings (`pollIntervalMs` 3000, `maxRetryDelayMs` 30000,
-    `deepLinkTimeoutMs` 2 min, `pageSize` 60, `apiBaseUrl` `api`).
-  - `photos/photo.model.ts` — TS mirror of the contract. `photo-api.ts` — native `fetch` with
-    `If-None-Match`/304 (`cache: 'no-store'`). `photo-store.ts` — polling store (signals; never overlapping
-    requests; pauses when `document.hidden`; exponential back-off; `status` = loading/ready/error, `connection`
-    = live/reconnecting/paused). `photo-list.ts` — `mergePhotos` (reuses unchanged objects so DOM/images are not
-    re-rendered; returns the same array when nothing changed), `comparePhotos` (takenAt desc, filename desc),
-    `findRequestedPhoto` (exact match, then case/extension-insensitive).
-  - `gallery/gallery-page.*` — the only route. Justified-row grid via CSS `--ar` flex sizing (no cropping),
-    incremental rendering by `pageSize` with an IntersectionObserver sentinel, Safari scroll-anchor fallback,
-    deep-link state machine (`loading` → `photo` | `waiting` → `timeout` with "Keep waiting"). The timeout effect
-    depends only on a boolean computed so gallery updates don't restart it.
-  - `viewer/photo-viewer.*` — native `<dialog>` modal (focus trap, Escape via `cancel`), blurred thumbnail
-    placeholder, load-error state with cache-busting retry, arrow keys + swipe navigation, Download link and
-    Share (`viewer/share.ts`: Web Share API → clipboard fallback).
-  - **URL is the viewer state**: `/?photo={id}` (bound with `withComponentInputBinding`). Opening from the
-    gallery pushes history (close = `Location.back()`); stepping uses `replaceUrl`; closing a direct deep link
-    navigates to `/` with `replaceUrl`.
+    `deepLinkTimeoutMs` 2 min, `pageSize` 60, `apiBaseUrl` `api`, `timeZone` `America/Los_Angeles`).
+  - Routes (`app.routes.ts`): `''` → `home/home-page` (redirects to `/events/{activeEventId}`; with `?photo=` it
+    polls `api/locate.php` until the photo's event is known, then `/events/{id}?photo=…`, with the waiting /
+    timeout / "Keep waiting" UI); `events/:id` → `gallery/gallery-page`; `archive` → `archive/archive-page`.
+  - `photos/photo.model.ts` — TS mirror of the contract. `photo-api.ts` — native `fetch` of
+    `photos.php?event={id}` with `If-None-Match`/304 (`cache: 'no-store'`); ETag is per event and **reset on any
+    error** (else a re-unlocked event gets a 304 with an empty list). `photo-store.ts` — polling store for one event
+    (`start(eventId)` switches events and ignores late responses via a generation counter; never overlapping
+    requests; exponential back-off; `status` = loading/ready/error/**locked**(401)/**not-found**(404) — locked and
+    not-found stop polling until `refresh()`; hidden tabs only pause once content is shown, so the first load and
+    the post-unlock load always run). `photo-list.ts` — `mergePhotos` (reuses unchanged objects so DOM/images are
+    not re-rendered), `comparePhotos` (takenAt desc, filename desc), `findRequestedPhoto`.
+  - `events/` — `event.model.ts` (TS mirror of event-list/session schemas), `event-api.ts` (events, locate,
+    session unlock/lock, update/delete; JSON POSTs), `event-store.ts` (app-wide signals: events, activeEventId,
+    admin, `currentEventId` set by the gallery for the header; every `load()` is a fresh request and only the
+    newest response wins), `event-format.ts` (all dates in the booth time zone via `Intl`: `eventTitle` = name or
+    astronomical season + year, `eventDate` MM/DD/YYYY, `crossesMidnight` (from first/last photo) for the `+`
+    marker, tooltip, durations, `groupByYear`, `toZonedInput`/`fromZonedInput` for `datetime-local` editing).
+  - `gallery/gallery-page.*` — route input `id`; starts the store for that event, sets the page title and
+    `currentEventId`; shows `shared/pin-prompt` when locked, "doesn't exist" when not-found. Justified-row grid
+    (CSS `--ar` flex sizing, no cropping), incremental rendering, Safari scroll-anchor fallback, in-event deep-link
+    waiting state machine (timeout effect depends only on a boolean computed).
+  - `archive/archive-page.*` — events grouped by year (`12/12/2026+ Title (n photos)`, `Current` badge, lock icon
+    when not unlocked, native `title` tooltip with start/end/duration). Admin: PIN shown, inline edit form
+    (name, start, end in booth time), delete with `confirm()`.
+  - `shared/pin-prompt.ts` — digits-only PIN form (`eventId` null = admin only); `shared/icon.ts` inline SVGs.
+  - `app.ts` — header (Photoz + event title, live status only on galleries), footer (Photo archive link, 🔒 admin
+    sign-in dialog / "Admin" sign-out, version). `viewer/` — `<dialog>` viewer, Download, Share.
+  - **URL is the viewer state**: `/events/{id}?photo={id}` (bound with `withComponentInputBinding`). Opening from
+    the gallery pushes history (close = `Location.back()`); stepping uses `replaceUrl`; closing a direct deep link
+    navigates without `photo` using `replaceUrl`. Share links / QR use `/?photo={filename}`.
 - `backend/public/` mirrors the production web root (minus the Angular build):
-  - `.htaccess` — HTTPS redirect for real domains, dotfile block, allow-list
-    `photobooth/media/processed_full/<safe name>.(jpe?g|png)` and `api/(photos|download|thumbnail).php`,
-    everything else under `photobooth/` and `api/` → 404, SPA fallback to `index.html` (asset-like misses get a
-    real 404), `SetHandler default-handler` + sandbox CSP under `/photobooth/`, security + `X-Robots-Tag` headers,
-    caching (hashed bundles immutable, `index.html` no-cache).
-  - `api/config.php` (+ optional server-only `api/config.local.php`, never deployed) — `mediaDir`, `mediaUrl`,
-    `apiUrl`, `cacheDir` (`<site>/../photoz-cache`, outside web root), `extensions`, `settleSeconds` 2,
-    `minBytes` 1024, thumbnail settings.
+  - `.htaccess` — HTTPS redirect for real domains, dotfile block, **everything under `photobooth/` → 404**,
+    allow-list `api/(photos|events|locate|session|event|image|download|thumbnail).php`, rest of `api/` → 404, SPA
+    fallback to `index.html` (asset-like misses get a real 404), `SetHandler default-handler` + sandbox CSP under
+    `/photobooth/`, security + `X-Robots-Tag` headers, caching (hashed bundles immutable, `index.html` no-cache).
+  - `api/config.php` (+ server-only `api/config.local.php`, never deployed, holds the real `adminPin`) —
+    `mediaDir`, `apiUrl`, `cacheDir` (`<site>/../photoz-cache`), `dataDir` (`<site>/../photoz-data`), `adminPin`
+    (default `1234` = `Config::DEFAULT_ADMIN_PIN`), `timeZone`, `eventEndHour` 6, `eventPinDigits` 4,
+    `adminSessionHours`/`eventSessionHours` 12, PIN throttling, upload/thumbnail settings.
   - `api/lib/` (blocked by its own `.htaccess`): `PhotoLibrary` (discovery, filename allow-list regex, no `..`,
-    no symlinks, realpath must stay in mediaDir), `ImageValidator` (getimagesize + JPEG EOI / PNG IEND tail check,
-    EXIF orientation swaps width/height), `MetadataCache` (JSON keyed by size-mtime-ctime-inode fingerprint,
-    atomic write-then-rename), `Thumbnailer` (GD, ≤720 px JPEG, cached in `cacheDir/thumbnails`, 302 to the
-    original if unavailable), `Api` (endpoint logic returning `Response` values; ETag tolerates `-gzip` suffixes
-    and weak tags), `Response` (streams files from one open handle with its real size), `bootstrap.php`
-    (display_errors off, generic JSON 500).
-  - Endpoints: `photos.php` (listing + ETag/304, `Cache-Control: no-cache`), `download.php?photo=&v=`
-    (attachment), `thumbnail.php?photo=&v=` (immutable cache). Only GET/HEAD (405 otherwise).
-- `contracts/` — `photo-list.schema.json`, `error.schema.json`, `examples/`. Changing the API means updating the
-  schema, `Photo::toApi`, `photo.model.ts`, and the example; `ContractTest.php` and `photo.model.spec.ts` enforce it.
-- `tools/` — `build-deploy.sh` (assembles `dist/deploy/`, fails if `photobooth/` would be included),
-  `smoke-test.sh` (21 HTTP checks), `make-sample-photos.php`.
+    no symlinks, realpath must stay in mediaDir; doesn't cache "invalid" for files changed < 60 s ago),
+    `ImageValidator`, `MetadataCache`, `Thumbnailer`, `JsonFile` (locked read-modify-write of a JSON file, atomic
+    rename, only rewrites when changed), `Event`/`EventCatalog`/`EventStore` (see Events), `Session` (signed
+    cookie; signing key + `createdAt` in `dataDir/session-key.json`), `PinGuard` (throttling), `Request` (testable
+    request value), `Api` (endpoint logic returning `Response`), `Response`, `bootstrap.php` (`photoz_handle()`).
+  - Each endpoint file is one line: `photoz_handle('<Api method>')`.
+- `contracts/` — `photo-list`, `event-list`, `session`, `error` schemas + `examples/`. Changing the API means
+  updating the schema, PHP (`Photo::toApi` / `Api`), TS models and examples; `ContractTest.php`,
+  `photo.model.spec.ts` and `event.model.spec.ts` enforce it.
+- `tools/` — `build-deploy.sh` (assembles `dist/deploy/`, stamps the version, fails if `photobooth/` would be
+  included), `smoke-test.sh` (≈35 HTTP checks incl. PIN unlock with `ADMIN_PIN`, default 1234; uses PHP to parse
+  JSON), `make-sample-photos.php`.
 - `samples/` — non-personal generated sample images. `photobooth/` locally is git-ignored except placeholders.
+
+### Events (photo bursts) — `EventStore`
+- Data: `dataDir/events.json` = `{"nextId", "events": [{id, name, start, end, pin}], "deleted": {"<filename>": ts}}`
+  (Unix timestamps). No background job: `reconcile($photos)` runs under the file lock on every listing request
+  (`events.php`, `photos.php`, `locate.php`) and on first run back-fills events for all existing photos.
+- Rules (owner's spec): photos sorted oldest first; a photo belongs to the event whose `[start, end]` contains it
+  (latest start wins). A photo **after the newest event's end** creates a new event: `start` = photo time,
+  `end` = `eventEndHour`:00 on the **next calendar day** in `timeZone` (DST-safe), `name` = '' (UI falls back to
+  "Season Year"), random `eventPinDigits` PIN (never equal to the admin PIN), `id` = incrementing `nextId`.
+  At the same time the previous newest event's `end` **shrinks to its last photo**. Photos older than the newest
+  end but outside every range (only possible after manual edits) are "unassigned" (admin sees a count).
+- `update()` changes name/start/end (keeps the PIN). `delete()` unlinks the event's photo files (only validated
+  files directly inside realpath(mediaDir)), records their filenames in `deleted` (re-uploads by sync stay hidden
+  and never start events) and removes the event; ids are never reused.
+- Image/download/thumbnail access uses the read-only `eventForPhoto()` (no reconcile) for speed.
+
+### PINs, sessions and throttling
+- `api/session.php` POST `{pin, eventId}`: the admin PIN (accepted at any prompt, it unlocks everything) → admin
+  for `adminSessionHours`; an event PIN → that event until `max(event.end, now + eventSessionHours)`.
+  POST `{action: "lock"}` ends admin mode but keeps event unlocks. GET returns `{admin, unlockedEventIds}`.
+- Cookie `photoz_session` = base64url(JSON `{a: adminUntil, e: {id: until}}`) + "." + HMAC-SHA256; `HttpOnly;
+  SameSite=Strict; Path=/`, `Secure` on HTTPS. POSTs require `Content-Type: application/json` (CSRF defence).
+- The public default admin PIN `1234` only works from private/loopback IPs (dev/preview) or during the first 24 h
+  after `session-key.json` was created on a server; otherwise `403 forbidden`. The deploy workflow warns (doesn't
+  fail) if `1234` still unlocks the live site. The owner wants 4-digit PINs ("not super secure"): don't force
+  longer PINs.
+- `PinGuard` (`dataDir/pin-attempts.json`): check + verify + record happen in ONE locked `JsonFile::update`
+  (no parallel-request bypass); 8 failures per IP per 15 min; 30 failures site-wide per hour → site-wide lockout
+  1 h doubling per repeat (max 24 h, escalation forgotten after a quiet day); a correct PIN never resets counters.
+  Uses `REMOTE_ADDR` only (never trust `X-Forwarded-For`).
+- Public without PIN: `events.php` (names, dates, counts — no PINs), `locate.php` (event id of a filename).
+  Everything image-related returns 401 until unlocked; image responses are `Cache-Control: private`.
 
 ### Upload completion detection (important, keep it)
 rclone ≥1.63 uploads SFTP files as `name.<hash>.partial` then renames (unless `--inplace`). A file is shown only
@@ -119,7 +169,8 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
 - Processed photos/collages sync to `photobooth/media/processed_full/`. Raw captures (`camera_original`,
   `unprocessed_original`) are never public. Photobooth-App previews/thumbnails are not synced, hence server thumbnails.
 - QR "Manual Public Link" = `https://photoz.robbmaclean.com/?photo={filename}`.
-- Production paths: web root `/home/photozrm/photoz.robbmaclean.com/`, cache `/home/photozrm/photoz-cache/`.
+- Production paths: web root `/home/photozrm/photoz.robbmaclean.com/`, cache `/home/photozrm/photoz-cache/`,
+  data `/home/photozrm/photoz-data/` (events.json, session-key.json, pin-attempts.json — back up events.json).
 
 ## Versioning & CI/CD
 
@@ -159,6 +210,8 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
 | Production build → `dist/deploy/` | `docker compose run --rm build` |
 | Production preview (http://localhost:8080) | `docker compose --profile preview up -d --build preview` |
 | HTTP smoke test of preview | `docker compose run --rm smoke` |
+| Reset local event data (new events/PINs) | `docker compose down -v` (or `docker volume rm photoz_backend_data` / `photoz_preview_data`) |
+| Unlock locally | admin PIN `1234` (footer 🔒) — the default works from private IPs |
 | Regenerate sample photos | `docker compose run --rm --no-deps -v ./samples:/out -v ./tools:/srv/tools:ro backend php /srv/tools/make-sample-photos.php /out` |
 
 ## Definition of done for any change
@@ -177,6 +230,18 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
   If dependencies get weird: `docker compose down -v` then `docker compose up --build`.
 - Apache `mod_deflate` appends `-gzip` to ETags; `Api::etagMatches` normalizes this (don't remove it).
 - Browser devtools/automation may label bodiless 304 poll responses as "aborted"; that is expected.
-- Angular's `Location.path()` returns `?photo=x` (no leading `/`) for query-only URLs on the root route.
 - `actions/upload-artifact` skips hidden files by default; the workflow sets `include-hidden-files: true` so `.htaccess` files are deployed (don't remove it).
-
+- Angular's `Location.path()` on event routes returns e.g. `/events/1?photo=x`.
+- **PowerShell string edits:** never put JS/TS template literals (`${...}`) or `$vars` inside double-quoted
+  PowerShell strings — they are silently interpolated to empty. Use the edit tool or single-quoted here-strings.
+- **Docker Desktop bind mounts on Windows** can return stale content right after a file is replaced (`sed -i` then
+  `grep`) and expose a file's final size/timestamps before all bytes arrive. Build scripts stamp in memory and
+  write once; `PhotoLibrary` doesn't cache "incomplete" for recently changed files.
+- **Browser automation tabs are often "hidden"** (`document.hidden === true`): polling pauses there by design.
+  The store still performs the first load and the post-unlock load, but background polls won't run.
+- Copying a sample photo keeps its old mtime (Jan 2026), so it joins that event; set a current timestamp to
+  simulate a new burst/event.
+- The smoke test needs at least one event with photos; it unlocks with `ADMIN_PIN` (default 1234 — fine because
+  the preview is reached from a private Docker IP).
+- If Docker commands fail with `dockerDesktopLinuxEngine` pipe errors, Docker Desktop stopped: start
+  `C:\Program Files\Docker\Docker\Docker Desktop.exe` and wait for `docker info` to succeed.

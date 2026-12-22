@@ -1,19 +1,19 @@
 import { TestBed } from '@angular/core/testing';
-import { PhotoApi } from './photo-api';
+import { PhotoApi, PhotoApiError } from './photo-api';
 import { PhotoStore } from './photo-store';
 import { makePhoto } from '../../testing/photos';
 import { Photo } from './photo.model';
 import { DEFAULT_PHOTOZ_CONFIG, PHOTOZ_CONFIG } from '../photoz.config';
 
 describe('PhotoStore', () => {
-  let fetchPhotos: ReturnType<typeof vi.fn<() => Promise<Photo[] | null>>>;
+  let fetchPhotos: ReturnType<typeof vi.fn<(eventId: number) => Promise<Photo[] | null>>>;
   let hidden = false;
 
   beforeEach(() => {
     vi.useFakeTimers();
     hidden = false;
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
-    fetchPhotos = vi.fn<() => Promise<Photo[] | null>>();
+    fetchPhotos = vi.fn<(eventId: number) => Promise<Photo[] | null>>();
     TestBed.configureTestingModule({
       providers: [
         { provide: PhotoApi, useValue: { fetchPhotos } },
@@ -36,7 +36,7 @@ describe('PhotoStore', () => {
     fetchPhotos.mockResolvedValueOnce([makePhoto('a.jpg')]).mockResolvedValue([makePhoto('a.jpg'), makePhoto('b.jpg', '2026-12-19T00:00:00Z')]);
     const store = TestBed.inject(PhotoStore);
 
-    store.start();
+    store.start(1);
     await vi.advanceTimersByTimeAsync(0);
     expect(store.status()).toBe('ready');
     expect(store.photos().map((p) => p.id)).toEqual(['a.jpg']);
@@ -51,7 +51,7 @@ describe('PhotoStore', () => {
   it('keeps the current list when the server answers 304 Not Modified', async () => {
     fetchPhotos.mockResolvedValueOnce([makePhoto('a.jpg')]).mockResolvedValue(null);
     const store = TestBed.inject(PhotoStore);
-    store.start();
+    store.start(1);
     await vi.advanceTimersByTimeAsync(0);
     const before = store.photos();
 
@@ -65,7 +65,7 @@ describe('PhotoStore', () => {
     fetchPhotos.mockImplementation(() => new Promise((r) => (resolve = r)));
     const store = TestBed.inject(PhotoStore);
 
-    store.start();
+    store.start(1);
     void store.refresh();
     await vi.advanceTimersByTimeAsync(30000);
     expect(fetchPhotos).toHaveBeenCalledTimes(1);
@@ -79,7 +79,7 @@ describe('PhotoStore', () => {
     fetchPhotos.mockRejectedValue(new TypeError('offline'));
     const store = TestBed.inject(PhotoStore);
 
-    store.start();
+    store.start(1);
     await vi.advanceTimersByTimeAsync(0);
     expect(store.status()).toBe('error');
     expect(store.connection()).toBe('reconnecting');
@@ -101,7 +101,7 @@ describe('PhotoStore', () => {
   it('keeps showing photos during temporary failures after the first load', async () => {
     fetchPhotos.mockResolvedValueOnce([makePhoto('a.jpg')]).mockRejectedValue(new TypeError('offline'));
     const store = TestBed.inject(PhotoStore);
-    store.start();
+    store.start(1);
     await vi.advanceTimersByTimeAsync(3000);
 
     expect(store.status()).toBe('ready');
@@ -112,7 +112,7 @@ describe('PhotoStore', () => {
   it('pauses while the tab is hidden and refreshes immediately when visible again', async () => {
     fetchPhotos.mockResolvedValue([]);
     const store = TestBed.inject(PhotoStore);
-    store.start();
+    store.start(1);
     await vi.advanceTimersByTimeAsync(0);
 
     setHidden(true);
@@ -124,5 +124,55 @@ describe('PhotoStore', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchPhotos).toHaveBeenCalledTimes(2);
     expect(store.connection()).toBe('live');
+  });
+
+  it('loads once even when opened in a hidden tab, then waits for it to become visible', async () => {
+    hidden = true;
+    fetchPhotos.mockResolvedValue([makePhoto('a.jpg')]);
+    const store = TestBed.inject(PhotoStore);
+    store.start(1);
+    await vi.advanceTimersByTimeAsync(30000);
+
+    expect(fetchPhotos).toHaveBeenCalledTimes(1);
+    expect(store.photos()).toHaveLength(1);
+    expect(store.connection()).toBe('paused');
+  });
+
+  it('stops polling while the event is locked and resumes after refresh()', async () => {
+    fetchPhotos.mockRejectedValueOnce(new PhotoApiError('locked', 401)).mockResolvedValue([makePhoto('a.jpg')]);
+    const store = TestBed.inject(PhotoStore);
+    store.start(1);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(store.status()).toBe('locked');
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(fetchPhotos).toHaveBeenCalledTimes(1);
+
+    await store.refresh();
+    expect(store.status()).toBe('ready');
+    expect(store.photos()).toHaveLength(1);
+  });
+
+  it('reports unknown events as not-found', async () => {
+    fetchPhotos.mockRejectedValue(new PhotoApiError('missing', 404));
+    const store = TestBed.inject(PhotoStore);
+    store.start(9);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.status()).toBe('not-found');
+  });
+
+  it('switching events clears photos and ignores late responses for the old event', async () => {
+    let resolveOld: (photos: Photo[]) => void = () => undefined;
+    fetchPhotos.mockImplementationOnce(() => new Promise((r) => (resolveOld = r))).mockResolvedValue([makePhoto('new.jpg')]);
+    const store = TestBed.inject(PhotoStore);
+
+    store.start(1);
+    store.start(2);
+    await vi.advanceTimersByTimeAsync(0);
+    resolveOld([makePhoto('old.jpg')]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(fetchPhotos).toHaveBeenLastCalledWith(2);
+    expect(store.photos().map((p) => p.id)).toEqual(['new.jpg']);
   });
 });
