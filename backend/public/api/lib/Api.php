@@ -71,6 +71,7 @@ final class Api
             'activeEventId' => $active,
             'admin' => $admin,
             'adminExpiresAt' => $admin ? self::iso($session->adminUntil) : null,
+            'unlockedEventIds' => $session->unlockedEventIds($now),
             'unassignedPhotoCount' => $admin ? count($catalog->unassigned) : 0,
             'events' => $events,
         ], ['Cache-Control' => 'no-store']);
@@ -157,8 +158,10 @@ final class Api
 
     /**
      * GET  api/session.php — what this browser has unlocked.
-     * POST api/session.php {"pin": "1234", "eventId": 5} — unlock an event (or everything, with the admin PIN).
-     * POST api/session.php {"action": "lock"} — end the admin session.
+     * POST api/session.php {"pin": "1234", "eventId": 5} — guest sign-in: only that event's PIN works.
+     * POST api/session.php {"pin": "1234", "admin": true} — admin sign-in: only the admin PIN works.
+     * POST api/session.php {"action": "lock"} — end the admin session (guest unlocks stay).
+     * POST api/session.php {"action": "forget", "eventId": 5} — guest sign-out of one event.
      */
     public function session(Request $request): Response
     {
@@ -180,18 +183,34 @@ final class Api
 
             return $this->withCookie($this->sessionResponse($session, $now), $session, $request);
         }
+        if (($data['action'] ?? null) === 'forget') {
+            $forgetId = self::positiveInt($data['eventId'] ?? null);
+            if ($forgetId === null) {
+                return Response::error(400, 'invalid_request', 'An event id is required.');
+            }
+            $session = $session->withoutEvent($forgetId);
+
+            return $this->withCookie($this->sessionResponse($session, $now), $session, $request);
+        }
 
         $pin = $data['pin'] ?? null;
         if (!is_string($pin) || !preg_match('/^\d{1,12}$/', $pin)) {
             return Response::error(400, 'invalid_request', 'Enter the PIN using digits only.');
         }
 
+        // Guest and admin sign-ins are separate: an event prompt never accepts the admin PIN and vice versa.
+        $asAdmin = ($data['admin'] ?? false) === true;
         $eventId = self::positiveInt($data['eventId'] ?? null);
+        if (!$asAdmin && $eventId === null) {
+            return Response::error(400, 'invalid_request', 'An event id is required.');
+        }
         $defaultPinRefused = false;
         $unlocked = null;
-        $result = $this->pinGuard->attempt($request->ip, $now, function () use ($request, $pin, $eventId, $now, &$defaultPinRefused, &$unlocked): bool {
-            // The admin PIN also works at event prompts (it unlocks everything).
-            if (hash_equals($this->config->adminPin, $pin)) {
+        $result = $this->pinGuard->attempt($request->ip, $now, function () use ($request, $pin, $asAdmin, $eventId, $now, &$defaultPinRefused, &$unlocked): bool {
+            if ($asAdmin) {
+                if (!hash_equals($this->config->adminPin, $pin)) {
+                    return false;
+                }
                 if (!$this->adminPinUsable($request)) {
                     $defaultPinRefused = true;
 
@@ -201,7 +220,7 @@ final class Api
 
                 return true;
             }
-            $event = $eventId === null ? null : $this->events->find($eventId);
+            $event = $this->events->find((int) $eventId);
             if ($event === null || $event->pin === '' || !hash_equals($event->pin, $pin)) {
                 return false;
             }

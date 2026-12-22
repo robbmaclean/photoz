@@ -19,6 +19,8 @@ export class EventStore {
   readonly activeEventId = computed(() => this.listSignal()?.activeEventId ?? null);
   readonly admin = computed(() => this.listSignal()?.admin ?? false);
   readonly adminExpiresAt = computed(() => this.listSignal()?.adminExpiresAt ?? null);
+  /** Events this browser signed in to as a guest (independent of admin mode). */
+  readonly unlockedEventIds = computed<readonly number[]>(() => this.listSignal()?.unlockedEventIds ?? []);
   readonly unassignedPhotoCount = computed(() => this.listSignal()?.unassignedPhotoCount ?? 0);
   readonly currentEvent = computed(() => {
     const id = this.currentEventId();

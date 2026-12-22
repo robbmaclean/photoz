@@ -27,7 +27,7 @@ describe('SettingsPage', () => {
         {
           provide: EventApi,
           useValue: {
-            fetchEvents: async (): Promise<EventListResponse> => ({ activeEventId: 1, admin, adminExpiresAt: null, unassignedPhotoCount: 0, events: [] }),
+            fetchEvents: async (): Promise<EventListResponse> => ({ activeEventId: 1, admin, adminExpiresAt: null, unlockedEventIds: [], unassignedPhotoCount: 0, events: [] }),
           },
         },
         { provide: SettingsApi, useValue: { load: async () => current, save } },

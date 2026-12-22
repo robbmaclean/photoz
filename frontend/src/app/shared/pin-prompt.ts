@@ -1,10 +1,21 @@
-import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, inject, input, output, signal, viewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  afterNextRender,
+  booleanAttribute,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { EventApi, EventApiError } from '../events/event-api';
 import { Icon } from './icon';
 
 /**
- * Asks for a PIN. With an eventId, the event's PIN or the admin PIN is accepted;
- * without one, only the admin PIN. The unlock is remembered by the server in a cookie.
+ * Asks for a PIN. Guest sign-in (`[eventId]`) accepts only that event's PIN; admin sign-in (the `admin`
+ * attribute) accepts only the admin PIN. The server remembers the sign-in in a cookie.
  */
 @Component({
   selector: 'app-pin-prompt',
@@ -78,7 +89,9 @@ import { Icon } from './icon';
 export class PinPrompt {
   private static nextId = 0;
 
-  /** Event to unlock; null = admin PIN only. */
+  /** Admin sign-in (<app-pin-prompt admin />): only the admin PIN works. */
+  readonly admin = input(false, { transform: booleanAttribute });
+  /** Event for a guest sign-in: only its PIN works. */
   readonly eventId = input<number | null>(null);
   readonly heading = input('Enter the PIN');
   readonly hint = input('Ask the host for this event\u2019s PIN.');
@@ -110,7 +123,14 @@ export class PinPrompt {
     }
     this.busy.set(true);
     try {
-      await this.api.unlock(this.pin(), this.eventId());
+      const eventId = this.eventId();
+      if (this.admin()) {
+        await this.api.unlockAdmin(this.pin());
+      } else if (eventId !== null) {
+        await this.api.unlock(this.pin(), eventId);
+      } else {
+        throw new Error('A guest PIN prompt needs an eventId.');
+      }
       this.unlocked.emit();
     } catch (error) {
       this.pin.set('');

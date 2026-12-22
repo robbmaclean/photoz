@@ -48,7 +48,7 @@ check "photo list needs an event" 400 "$(status "$BASE_URL/api/photos.php")"
 
 if [ -n "$event_id" ]; then
   check "locked event without PIN" 401 "$(status "$BASE_URL/api/photos.php?event=$event_id")"
-  check "admin PIN unlocks" 200 "$(status -c "$JAR" -H 'Content-Type: application/json' -d "{\"pin\":\"$ADMIN_PIN\"}" "$BASE_URL/api/session.php")"
+  check "admin PIN unlocks" 200 "$(status -c "$JAR" -H 'Content-Type: application/json' -d "{\"pin\":\"$ADMIN_PIN\",\"admin\":true}" "$BASE_URL/api/session.php")"
   check "session cookie is HttpOnly" yes "$(grep -q '#HttpOnly_' "$JAR" && echo yes || echo no)"
   headers=$(curl -s -b "$JAR" -D - -o /tmp/photos.json -H 'Accept-Encoding: gzip' "$BASE_URL/api/photos.php?event=$event_id")
   check "photo list" 200 "$(echo "$headers" | head -1 | cut -d' ' -f2)"

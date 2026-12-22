@@ -16,7 +16,7 @@ const eventFields: Record<keyof PhotoEvent, true> = {
   open: true,
   pin: true,
 };
-const listFields: Record<keyof EventListResponse, true> = { activeEventId: true, admin: true, adminExpiresAt: true, unassignedPhotoCount: true, events: true };
+const listFields: Record<keyof EventListResponse, true> = { activeEventId: true, admin: true, adminExpiresAt: true, unlockedEventIds: true, unassignedPhotoCount: true, events: true };
 const sessionFields: Record<keyof SessionResponse, true> = { admin: true, unlockedEventIds: true };
 
 describe('Event API contract', () => {

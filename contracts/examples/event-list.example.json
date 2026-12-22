@@ -2,6 +2,7 @@
   "activeEventId": 2,
   "admin": false,
   "adminExpiresAt": null,
+  "unlockedEventIds": [2],
   "unassignedPhotoCount": 0,
   "events": [
     {

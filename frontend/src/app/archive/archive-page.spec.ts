@@ -47,7 +47,7 @@ describe('ArchivePage', () => {
             fetchEvents: async (): Promise<EventListResponse> => ({
               activeEventId: 3,
               admin,
-              adminExpiresAt: null, unassignedPhotoCount: 0,
+              adminExpiresAt: null, unlockedEventIds: [], unassignedPhotoCount: 0,
               events: events.map((e) => (admin ? e : { ...e, pin: undefined })),
             }),
             deleteEvent,

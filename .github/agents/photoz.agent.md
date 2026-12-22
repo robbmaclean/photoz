@@ -52,7 +52,8 @@ continue development (features, fixes, maintenance) without regressing anything 
   events + archive, PIN protection (event PINs + admin PIN — "light security, PIN not password"), admin
   edit/delete of events, deleting photo files on event delete, version in the footer, GitHub Actions deploy,
   guest unlocks that don't expire + admin mode as a short (default 15 min, configurable) layer with a visible Guest/Admin indicator and banner,
-  admin menu (header) with Photo archive / App settings / Sign out, archive + settings pages admin-only,
+  admin menu (header) with Photo archive / App settings / Guest + Admin Login/Logout, separate guest-only and
+  admin-only PIN prompts, archive + settings pages admin-only,
   `?pin=` in links, editable event PINs, collage grouping (originals hidden behind collages), admin delete of
   single photos/collages from the viewer, generated dev sample events.
 - **Security:** treat `?photo=` filenames as identifiers, not paths; prevent traversal and symlink escape; photos
@@ -108,15 +109,19 @@ continue development (features, fixes, maintenance) without regressing anything 
     event; `updateEvent` pin `undefined` = unchanged, `''` = remove), delete with `confirm()`. The same form opens
     in a dialog from the ✏️ button next to the event title in the app header (admin + gallery route only).
   - `settings/` — `settings-api.ts` + `settings-page` (admin-only App settings form; admin PIN is write-only).
-  - `shared/pin-prompt.ts` — digits-only PIN form (`eventId` null = admin only); `shared/icon.ts` inline SVGs
+  - `shared/pin-prompt.ts` — digits-only PIN form: `<app-pin-prompt admin>` = admin sign-in (admin PIN only),
+    `[eventId]` = guest sign-in (that event's PIN only); `shared/icon.ts` inline SVGs
     (add new icons there, e.g. shield/key/settings/chevron-down/logout/lock).
   - `app.ts` — header: Photoz + event title (vertically **centered**, `.app-title { align-items: center }`), live
-    status, **access chip** (`Admin` amber with shield / `Guest` grey with key, computed from `events.admin()` and
-    `currentEvent().unlocked`). **Admin banner** under the header while admin ("Admin mode · … until 7:07 AM" +
+    status, **access menu button** (always shown: amber `Admin` + shield / grey `Guest` + key / key only = nobody;
+    guest = `events.unlockedEventIds()` contains the current event, open events have no guest state).
+    **Admin banner** under the header while admin ("Admin mode · … until 7:07 AM" +
     **Exit admin mode** → `session.php {action: lock}`); an effect reloads events/photos when `adminExpiresAt`
-    passes so the UI falls back to guest access. The amber Admin chip is the **admin menu** button (`aria-haspopup=menu`; closes on document click/Escape;
-    arrow keys move focus): Photo archive, App settings, Sign out of admin. Footer: "🔒 Admin" sign-in (hidden while admin —
-    the old footer "Admin" button that silently signed out confused the owner), version.
+    passes so the UI falls back to guest access. Menu (`aria-haspopup=menu`; closes on document click/Escape;
+    arrow keys move focus), owner-specified labels: admin → Photo archive, App settings; then **Guest Login** /
+    **Guest Logout** (only on an event page for an event with a PIN), then **Admin Login** / **Admin Logout**.
+    Login items open one sign-in `<dialog>` (`signIn` = 'guest' | 'admin'). Footer: "🔒 Admin" sign-in (hidden
+    while admin — the old footer "Admin" button that silently signed out confused the owner), version.
   - `viewer/` — `<dialog>` viewer, Download, Share, admin **Delete**; for a collage the stage scrolls
     (`.with-originals`): collage sized to leave a peek, then an "Original photos (n)" grid (open + download);
     for an original a "View collage" button in the bar.
@@ -180,11 +185,13 @@ continue development (features, fixes, maintenance) without regressing anything 
   every photo (contract fields, both always present).
 
 ### PINs, sessions and throttling
-- `api/session.php` POST `{pin, eventId}`: the admin PIN (accepted at any prompt, it unlocks everything) → admin
-  for `adminSessionMinutes` (15); an event PIN → that event for `eventSessionDays` (400 = browser cookie limit,
-  i.e. guest access "never" expires). Admin is a layer on top: POST `{action: "lock"}` or the timeout ends
-  admin mode and the browser keeps its guest unlocks. `events.php` returns `adminExpiresAt`. GET returns
-  `{admin, unlockedEventIds}`.
+- `api/session.php` POST: guest and admin sign-ins are **strictly separate** (owner's rule, so an event PIN equal
+  to the admin PIN can never grant admin): `{pin, eventId}` accepts only that event's PIN → that event for
+  `eventSessionDays` (400 = browser cookie limit, i.e. guest access "never" expires); `{pin, admin: true}`
+  accepts only the admin PIN → admin for `adminSessionMinutes` (15). Admin is a layer on top: `{action: "lock"}`
+  or the timeout ends admin mode and the browser keeps its guest unlocks; `{action: "forget", eventId}` is guest
+  sign-out of one event. `events.php` returns `adminExpiresAt` and `unlockedEventIds` (guest sign-ins). GET
+  returns `{admin, unlockedEventIds}`.
 - `?pin=` in links: handled by the frontend (gallery unlocks, then strips it). The owner may put `&pin=` in the
   Photobooth-App QR link, with `newEventPin` set so the PIN is known before the event exists.
 - Cookie `photoz_session` = base64url(JSON `{a: adminUntil, e: {id: until}}`) + "." + HMAC-SHA256; `HttpOnly;

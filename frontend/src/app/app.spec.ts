@@ -10,20 +10,28 @@ import { PhotoApi } from './photos/photo-api';
 describe('App shell access indicator', () => {
   let admin: boolean;
   let open: boolean;
+  let guest: boolean;
   const pin = '4821';
   const list = (): EventListResponse => ({
     activeEventId: 1,
     admin,
     adminExpiresAt: admin ? '2099-01-01T00:00:00Z' : null,
+    unlockedEventIds: guest ? [1] : [],
     unassignedPhotoCount: 0,
-    events: [{ id: 1, name: 'Party', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: 1, firstPhotoAt: null, lastPhotoAt: null, unlocked: true, open, ...(admin ? { pin } : {}) }],
+    events: [{ id: 1, name: 'Party', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: 1, firstPhotoAt: null, lastPhotoAt: null, unlocked: admin || guest || open, open, ...(admin ? { pin } : {}) }],
   });
   let lockAdmin: ReturnType<typeof vi.fn>;
   let updateEvent: ReturnType<typeof vi.fn>;
+  let forgetEvent: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     admin = true;
     open = false;
+    guest = true;
+    forgetEvent = vi.fn(async () => {
+      guest = false;
+      return { admin, unlockedEventIds: [] };
+    });
     updateEvent = vi.fn().mockResolvedValue({ id: 1 });
     lockAdmin = vi.fn(async () => {
       admin = false;
@@ -32,7 +40,7 @@ describe('App shell access indicator', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
-        { provide: EventApi, useValue: { fetchEvents: async () => list(), lockAdmin, updateEvent } },
+        { provide: EventApi, useValue: { fetchEvents: async () => list(), lockAdmin, updateEvent, forgetEvent } },
         { provide: PhotoApi, useValue: { fetchPhotos: async () => [] } },
       ],
     });
@@ -66,15 +74,23 @@ describe('App shell access indicator', () => {
     expect(el.querySelector('footer')?.textContent).toContain('Admin');
   });
 
-  it('opens the admin menu with archive, settings and sign-out', async () => {
+  function menuItems(fixture: { nativeElement: HTMLElement; detectChanges(): void }): HTMLElement[] {
+    const el = fixture.nativeElement;
+    if (!el.querySelector('.menu')) {
+      el.querySelector<HTMLButtonElement>('button.access')?.click();
+      fixture.detectChanges();
+    }
+    return Array.from(el.querySelectorAll<HTMLElement>('.menu [role="menuitem"]'));
+  }
+  const labels = (items: HTMLElement[]) => items.map((i) => i.textContent?.trim());
+
+  it('admin + guest: archive, settings, Guest Logout and Admin Logout', async () => {
     const fixture = await render();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('.menu')).toBeNull();
 
-    el.querySelector<HTMLButtonElement>('button.access-admin')?.click();
-    fixture.detectChanges();
-    const items = Array.from(el.querySelectorAll<HTMLElement>('.menu [role="menuitem"]'));
-    expect(items.map((i) => i.textContent?.trim())).toEqual(['Photo archive', 'App settings', 'Sign out of admin']);
+    const items = menuItems(fixture);
+    expect(labels(items)).toEqual(['Photo archive', 'App settings', 'Guest Logout', 'Admin Logout']);
     expect(items[0]?.getAttribute('href')).toBe('/archive');
     expect(items[1]?.getAttribute('href')).toBe('/settings');
 
@@ -82,10 +98,44 @@ describe('App shell access indicator', () => {
     fixture.detectChanges();
     expect(el.querySelector('.menu')).toBeNull();
 
-    el.querySelector<HTMLButtonElement>('button.access-admin')?.click();
-    fixture.detectChanges();
-    el.querySelectorAll<HTMLButtonElement>('.menu button[role="menuitem"]')[0]?.click();
+    menuItems(fixture)[3]?.click();
     await vi.waitFor(() => expect(lockAdmin).toHaveBeenCalled());
+  });
+
+  it('admin only: Guest Login and Admin Logout', async () => {
+    guest = false;
+    const fixture = await render();
+    expect(labels(menuItems(fixture))).toEqual(['Photo archive', 'App settings', 'Guest Login', 'Admin Logout']);
+  });
+
+  it('guest only: Guest Logout signs out of the event, Admin Login opens the admin-only prompt', async () => {
+    admin = false;
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.access-guest')?.textContent).toContain('Guest');
+    expect(labels(menuItems(fixture))).toEqual(['Guest Logout', 'Admin Login']);
+
+    menuItems(fixture)[1]?.click();
+    fixture.detectChanges();
+    expect(el.querySelector('dialog app-pin-prompt')?.hasAttribute('admin')).toBe(true);
+    expect(el.querySelector('dialog h2')?.textContent).toBe('Admin sign-in');
+
+    menuItems(fixture)[0]?.click();
+    await vi.waitFor(() => expect(forgetEvent).toHaveBeenCalledWith(1));
+  });
+
+  it('nobody signed in: a key button with Guest Login and Admin Login', async () => {
+    admin = false;
+    guest = false;
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('button.access-none')?.getAttribute('aria-label')).toBe('Sign in');
+    expect(labels(menuItems(fixture))).toEqual(['Guest Login', 'Admin Login']);
+
+    menuItems(fixture)[0]?.click();
+    fixture.detectChanges();
+    expect(el.querySelector('dialog h2')?.textContent).toBe('Guest sign-in');
+    expect(el.querySelector('dialog app-pin-prompt')?.hasAttribute('admin')).toBe(false);
   });
 
   it('lets admins edit the event in view from the header, including removing its PIN', async () => {
@@ -108,13 +158,15 @@ describe('App shell access indicator', () => {
     expect(updateEvent.mock.calls[0]?.[4]).toBe('');
   });
 
-  it('hides the edit button and the guest chip for visitors of an open event', async () => {
+  it('open event visitors: no edit button, no guest chip and only Admin Login', async () => {
     admin = false;
+    guest = false;
     open = true;
     const fixture = await render();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('.app-event-edit')).toBeNull();
-    expect(el.querySelector('.access')).toBeNull();
+    expect(el.querySelector('.access-guest')).toBeNull();
+    expect(labels(menuItems(fixture))).toEqual(['Admin Login']);
   });
 });
 describe('readVersion', () => {

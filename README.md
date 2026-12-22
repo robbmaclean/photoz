@@ -46,12 +46,13 @@ See [Production build & deployment](#production-build--deployment) for details.
 | QR link | `/?photo={filename}` → waits for the upload → opens it in its event. Add `&pin={event PIN}` so guests never type the PIN (it's removed from the address bar after use). |
 | Collages | A photo whose size differs from the event's usual size, uploaded ≤ 30 s after same-size shots, is a collage: the gallery shows only the collage; its viewer shows the collage with its **original photos** below. Works for any layout/number of shots. |
 | Archive (admin) | Admin menu → **Photo archive** → events by year: `12/12/2026+ Name (n photos)`; `+` = went past midnight; hover = start/end/duration. |
-| Access chip | Header shows **Guest** (event unlocked with its PIN) or **Admin** (admin PIN). |
+| Access menu | The key/badge button in the header shows 🔑 (nobody), **Guest** (this event signed in with its PIN) or **Admin**. Its menu offers **Guest Login/Logout** (events with a PIN) and **Admin Login/Logout**; admins also get **Photo archive** and **App settings**. |
+| Guest vs admin PIN | Separate prompts: guest prompts (gallery, **Guest Login**, `?pin=`) accept only the event's PIN; admin prompts (**Admin Login**, footer **🔒 Admin**, archive/settings) accept only the admin PIN. |
 | Event PIN | Unlocks one event in that browser for good (400 days, the browser maximum). Give it to your guests or put it in the QR link. |
 | No PIN (open event) | Edit the event and clear the PIN field → anyone with the link can view it (archive shows **No PIN**). Enter a PIN again to lock it. |
 | Edit the event in view | As admin, the ✏️ next to the event name in the header opens the same edit form as the archive. |
-| Admin PIN | Default **`1234`** — works locally, but on the server only for the first 24 h: set your own (App settings)! Footer **🔒 Admin** to sign in. Unlocks everything, shows each event's PIN, enables ✏️ edit (name/start/end/PIN), 🗑️ delete event, and **Delete** in the photo viewer. A banner shows admin mode with **Exit admin mode**; it also ends after **15 minutes** (configurable). Either way you drop back to your guest access. |
-| Admin menu | The amber **Admin ▾** button in the header (admins only): **Photo archive**, **App settings**, **Sign out of admin**. |
+| Admin PIN | Default **`1234`** — works locally, but on the server only for the first 24 h: set your own (App settings)! Header menu → **Admin Login** (or footer **🔒 Admin**) to sign in. Unlocks everything, shows each event's PIN, enables ✏️ edit (name/start/end/PIN), 🗑️ delete event, and **Delete** in the photo viewer. A banner shows admin mode with **Exit admin mode**; it also ends after **15 minutes** (configurable). Either way you drop back to your guest access. |
+
 | App settings (admin) | Admin sign-in duration, guest access duration, new-event end hour, PIN for new events, collage window, change admin PIN. Saved on the server (`photoz-data/settings.json`) and used immediately. |
 | Change admin PIN | Admin menu → **App settings** → Change admin PIN (or `api/config.local.php`: `<?php return ['adminPin' => '4826'];`). |
 | Known PIN for new events | **App settings** → PIN for new events, so the QR link's `&pin=` works from the first photo. |
@@ -421,7 +422,8 @@ JSON Schemas in [contracts/](contracts/README.md) are the single source of truth
   originals have `collageId`), with `ETag`; `304` when unchanged;
   `401 locked` without a PIN unlock.
 - `GET api/locate.php?photo={filename}` → `{ "eventId" }` (QR links), `404` while not uploaded.
-- `GET|POST api/session.php` → unlock with `{ "pin", "eventId" }`, or `{ "action": "lock" }` to end admin mode.
+- `GET|POST api/session.php` → guest sign-in `{ "pin", "eventId" }` (event PIN only), admin sign-in
+  `{ "pin", "admin": true }` (admin PIN only), `{ "action": "lock" }` to end admin mode, `{ "action": "forget", "eventId" }` for guest sign-out.
 - `POST api/event.php` (admin) → `{ "id", "action": "update", "name", "start", "end", "pin"? }` or `{ "id", "action": "delete" }`.
 - `GET|POST api/settings.php` (admin) → app settings; POST any subset plus write-only `adminPin`.
 - `POST api/photo.php` (admin) → `{ "photo", "action": "delete" }` (a collage also deletes its originals).

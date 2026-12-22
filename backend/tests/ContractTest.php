@@ -20,7 +20,7 @@ final class ContractTest extends TestCase
 
     private function adminCookie(): string
     {
-        $response = $this->api()->session(new Request('POST', [], '{"pin":"1234"}', contentType: 'application/json', now: $this->now));
+        $response = $this->api()->session(new Request('POST', [], '{"pin":"1234","admin":true}', contentType: 'application/json', now: $this->now));
         preg_match('/^photoz_session=([^;]*)/', $response->headers['Set-Cookie'], $m);
 
         return $m[1];
@@ -49,7 +49,7 @@ final class ContractTest extends TestCase
     public function testSessionMatchesSchema(): void
     {
         $this->assertMatchesSchema('session.schema.json', $this->api()->session(new Request())->body);
-        $this->assertMatchesSchema('session.schema.json', $this->api()->session(new Request('POST', [], '{"pin":"1234"}', contentType: 'application/json'))->body);
+        $this->assertMatchesSchema('session.schema.json', $this->api()->session(new Request('POST', [], '{"pin":"1234","admin":true}', contentType: 'application/json'))->body);
     }
 
     public function testAppSettingsMatchSchema(): void

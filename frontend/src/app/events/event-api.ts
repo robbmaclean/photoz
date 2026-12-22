@@ -35,9 +35,19 @@ export class EventApi {
     }
   }
 
-  /** Unlocks an event with its PIN, or everything with the admin PIN. */
-  unlock(pin: string, eventId: number | null): Promise<SessionResponse> {
+  /** Guest sign-in: only the event's own PIN works. */
+  unlock(pin: string, eventId: number): Promise<SessionResponse> {
     return this.request<SessionResponse>('session.php', { pin, eventId });
+  }
+
+  /** Admin sign-in: only the admin PIN works. */
+  unlockAdmin(pin: string): Promise<SessionResponse> {
+    return this.request<SessionResponse>('session.php', { pin, admin: true });
+  }
+
+  /** Guest sign-out of one event (admin mode, if any, stays). */
+  forgetEvent(eventId: number): Promise<SessionResponse> {
+    return this.request<SessionResponse>('session.php', { action: 'forget', eventId });
   }
 
   lockAdmin(): Promise<SessionResponse> {

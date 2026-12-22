@@ -1,6 +1,6 @@
 <section class="archive">
   @if (events.loaded() && !events.admin()) {
-    <app-pin-prompt heading="Admin sign-in" hint="The photo archive is for the admin. Enter the admin PIN." (unlocked)="events.load()" />
+    <app-pin-prompt admin heading="Admin sign-in" hint="The photo archive is for the admin. Enter the admin PIN." (unlocked)="events.load()" />
   } @else {
   <h2 class="archive-title"><app-icon name="archive" /> Photo archive</h2>
 

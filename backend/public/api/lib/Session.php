@@ -78,6 +78,14 @@ final readonly class Session
         return new self(0, $this->events);
     }
 
+    public function withoutEvent(int $eventId): self
+    {
+        $events = $this->events;
+        unset($events[$eventId]);
+
+        return new self($this->adminUntil, $events);
+    }
+
     public function expiresAt(): int
     {
         return max([$this->adminUntil, ...array_values($this->events)]);
