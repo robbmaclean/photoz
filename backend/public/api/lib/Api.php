@@ -39,6 +39,12 @@ final class Api
         $now = $request->time();
         $admin = $session->isAdmin($now);
 
+        $active = $catalog->activeEvent()?->id;
+        // Guests only learn about the current event and the events they unlocked; the archive is for admins.
+        $visible = array_values(array_filter(
+            $catalog->events,
+            static fn (Event $event): bool => $admin || $event->id === $active || $session->canView($event->id, $now),
+        ));
         $events = array_map(function (Event $event) use ($catalog, $session, $now, $admin): array {
             $photos = $catalog->photos($event->id);
             // Count gallery items: a collage counts once, its originals are hidden behind it.
@@ -58,10 +64,10 @@ final class Api
             }
 
             return $item;
-        }, $catalog->events);
+        }, $visible);
 
         return Response::json(200, [
-            'activeEventId' => $catalog->activeEvent()?->id,
+            'activeEventId' => $active,
             'admin' => $admin,
             'adminExpiresAt' => $admin ? self::iso($session->adminUntil) : null,
             'unassignedPhotoCount' => $admin ? count($catalog->unassigned) : 0,
@@ -189,7 +195,7 @@ final class Api
 
                     return false;
                 }
-                $unlocked = ['admin', $now + $this->config->adminSessionHours * 3600];
+                $unlocked = ['admin', $now + $this->config->adminSessionMinutes * 60];
 
                 return true;
             }
@@ -327,6 +333,36 @@ final class Api
                 @unlink($photo->path);
             }
         };
+    }
+
+    /**
+     * GET  api/settings.php — current app settings (admin only).
+     * POST api/settings.php {"adminSessionMinutes": 15, ..., "adminPin": "4826"} — change some (admin only).
+     */
+    public function settings(Request $request): Response
+    {
+        if ($error = $this->requireMethod($request, ['GET', 'HEAD', 'POST'])) {
+            return $error;
+        }
+        if (!$this->sessionFor($request)->isAdmin($request->time())) {
+            return Response::error(403, 'forbidden', 'Enter the admin PIN to see the app settings.');
+        }
+        if ($request->method !== 'POST') {
+            return Response::json(200, Settings::current($this->config), ['Cache-Control' => 'no-store']);
+        }
+
+        $data = $request->json();
+        if ($data === null) {
+            return Response::error(400, 'invalid_request', 'Expected a JSON request.');
+        }
+        [$valid, $problem] = Settings::validate($data, $this->config->adminPin);
+        if ($problem !== null) {
+            return Response::error(400, 'invalid_request', $problem);
+        }
+        Settings::save($this->config->dataDir, $valid);
+        $updated = Config::fromArray(array_replace(get_object_vars($this->config), $valid));
+
+        return Response::json(200, Settings::current($updated), ['Cache-Control' => 'no-store']);
     }
 
     /** GET api/image.php?photo={filename}&v={revision} — the original image, for viewing. */

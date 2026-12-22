@@ -1,0 +1,78 @@
+<section class="settings">
+  @if (!events.loaded()) {
+    <div class="spinner" role="status" aria-label="Loading"></div>
+  } @else if (!events.admin()) {
+    <app-pin-prompt heading="Admin sign-in" hint="Enter the admin PIN to change the app settings." (unlocked)="events.load()" />
+  } @else {
+    <h2 class="page-title"><app-icon name="settings" /> App settings</h2>
+
+    @if (settings(); as current) {
+      @if (current.adminPinIsDefault) {
+        <p class="warning" role="alert">You are using the default admin PIN <strong>1234</strong>. Set your own below.</p>
+      }
+
+      <form (submit)="save($event)">
+        <fieldset>
+          <legend>Sign-in</legend>
+          <label>
+            Admin sign-in ends after (minutes)
+            <input type="number" min="1" max="1440" required [value]="adminSessionMinutes()" (input)="adminSessionMinutes.set(value($event))" />
+            <span class="hint">Applies to the next admin sign-in. Keep it short so signing in on someone else's phone is safe.</span>
+          </label>
+          <label>
+            Guest access lasts (days)
+            <input type="number" min="1" max="400" required [value]="eventSessionDays()" (input)="eventSessionDays.set(value($event))" />
+            <span class="hint">How long an event PIN unlock is remembered in a browser (400 = browser maximum).</span>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>New events</legend>
+          <label>
+            New events end the next morning at
+            <select [value]="eventEndHour()" (change)="eventEndHour.set(value($event))">
+              @for (hour of hours; track hour.value) {
+                <option [value]="hour.value" [selected]="hour.value === eventEndHour()">{{ hour.label }}</option>
+              }
+            </select>
+            <span class="hint">Pacific time. A photo after the newest event's end starts a new event.</span>
+          </label>
+          <label>
+            PIN for new events
+            <input type="text" inputmode="numeric" maxlength="12" placeholder="Random" [value]="newEventPin()" (input)="newEventPin.set(value($event))" />
+            <span class="hint">Leave empty for a random PIN per event. A fixed PIN can go in the QR link as <code>&amp;pin=</code>.</span>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Collages</legend>
+          <label>
+            Original photos taken up to (seconds) before a collage
+            <input type="number" min="0" max="600" required [value]="collageWindowSeconds()" (input)="collageWindowSeconds.set(value($event))" />
+            <span class="hint">Same-size shots taken this soon before a differently sized photo are shown as its originals.</span>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Change admin PIN</legend>
+          <label>
+            New admin PIN
+            <input type="password" inputmode="numeric" maxlength="12" autocomplete="new-password" [value]="adminPin()" (input)="adminPin.set(value($event))" />
+          </label>
+          <label>
+            Repeat new admin PIN
+            <input type="password" inputmode="numeric" maxlength="12" autocomplete="new-password" [value]="adminPinConfirm()" (input)="adminPinConfirm.set(value($event))" />
+            <span class="hint">4 to 12 digits. Leave empty to keep the current PIN.</span>
+          </label>
+        </fieldset>
+
+        @if (message(); as note) {
+          <p class="message" [class.error]="note.error" role="status">{{ note.text }}</p>
+        }
+        <button type="submit" class="button primary" [disabled]="busy()">Save settings</button>
+      </form>
+    } @else {
+      <div class="spinner" role="status" aria-label="Loading settings"></div>
+    }
+  }
+</section>

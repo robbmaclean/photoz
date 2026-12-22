@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://photoz.robbmaclean.com/contracts/event-list.schema.json",
   "title": "EventList",
-  "description": "Response of GET api/events.php. Events (photo bursts) newest first. Public, except `pin` which is only included for admin sessions. Mirrored by frontend/src/app/events/event.model.ts and Api::listEvents.",
+  "description": "Response of GET api/events.php. Events (photo bursts) newest first. Admins get all events (with `pin`); everyone else gets only the current event and the events this browser unlocked. Mirrored by frontend/src/app/events/event.model.ts and Api::listEvents.",
   "type": "object",
   "additionalProperties": false,
   "required": ["activeEventId", "admin", "adminExpiresAt", "unassignedPhotoCount", "events"],

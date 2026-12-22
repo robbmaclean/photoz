@@ -1,0 +1,83 @@
+.settings {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 0.5rem 0.5rem 1rem;
+}
+
+.page-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0 1rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+form {
+  display: grid;
+  gap: 1rem;
+}
+
+fieldset {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+legend {
+  padding: 0 0.35rem;
+  font-weight: 600;
+}
+
+label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+
+input,
+select {
+  min-height: 2.5rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.warning {
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #f3d9a4;
+  border-radius: 8px;
+  background: #fef6e7;
+  color: #7c3d06;
+}
+
+.message {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.message.error {
+  background: #fef2f2;
+  color: #b42318;
+}
+
+button[type='submit'] {
+  justify-self: start;
+}
+
+.spinner {
+  margin: 2rem auto;
+}

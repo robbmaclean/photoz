@@ -11,6 +11,7 @@ use Photoz\JsonFile;
 use Photoz\MetadataCache;
 use Photoz\PhotoLibrary;
 use Photoz\PinGuard;
+use Photoz\Settings;
 use Photoz\Thumbnailer;
 
 /**
@@ -41,14 +42,14 @@ trait MediaFixtures
 
     private function config(array $overrides = []): Config
     {
-        return Config::fromArray($overrides + [
+        return Config::fromArray(Settings::apply($overrides + [
             'mediaDir' => $this->mediaDir,
             'apiUrl' => 'api',
             'cacheDir' => $this->cacheDir,
             'dataDir' => $this->root . '/data',
             'settleSeconds' => 2,
             'minBytes' => 100,
-        ]);
+        ]));
     }
 
     private function library(array $overrides = []): PhotoLibrary

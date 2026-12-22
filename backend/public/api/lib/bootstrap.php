@@ -27,6 +27,7 @@ require_once __DIR__ . '/CollageGrouper.php';
 require_once __DIR__ . '/Session.php';
 require_once __DIR__ . '/PinGuard.php';
 require_once __DIR__ . '/Request.php';
+require_once __DIR__ . '/Settings.php';
 require_once __DIR__ . '/Api.php';
 
 set_exception_handler(static function (\Throwable $e): void {
@@ -38,7 +39,7 @@ set_exception_handler(static function (\Throwable $e): void {
 
 function photoz_api(): \Photoz\Api
 {
-    $config = \Photoz\Config::fromArray(require dirname(__DIR__) . '/config.php');
+    $config = \Photoz\Config::fromArray(\Photoz\Settings::apply(require dirname(__DIR__) . '/config.php'));
 
     return new \Photoz\Api(
         $config,

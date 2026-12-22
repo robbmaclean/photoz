@@ -52,6 +52,14 @@ final class ContractTest extends TestCase
         $this->assertMatchesSchema('session.schema.json', $this->api()->session(new Request('POST', [], '{"pin":"1234"}', contentType: 'application/json'))->body);
     }
 
+    public function testAppSettingsMatchSchema(): void
+    {
+        $cookie = $this->adminCookie();
+        $this->assertMatchesSchema('app-settings.schema.json', $this->api()->settings(new Request(sessionCookie: $cookie, now: $this->now))->body);
+        $saved = $this->api()->settings(new Request('POST', [], '{"newEventPin":"2468","adminSessionMinutes":30}', $cookie, contentType: 'application/json', now: $this->now));
+        $this->assertMatchesSchema('app-settings.schema.json', $saved->body);
+    }
+
     public function testErrorResponsesMatchSchema(): void
     {
         $api = $this->api();

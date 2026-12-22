@@ -15,6 +15,7 @@ import {
 } from '../events/event-format';
 import { PHOTOZ_CONFIG } from '../photoz.config';
 import { Icon } from '../shared/icon';
+import { PinPrompt } from '../shared/pin-prompt';
 
 interface EventRow {
   event: PhotoEvent;
@@ -23,11 +24,11 @@ interface EventRow {
   isActive: boolean;
 }
 
-/** List of all events (photo bursts) grouped by year. Admins can rename, reschedule and delete. */
+/** List of all events (photo bursts) grouped by year — admin only. Admins can rename, reschedule and delete. */
 @Component({
   selector: 'app-archive-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon],
+  imports: [RouterLink, Icon, PinPrompt],
   templateUrl: './archive-page.html',
   styleUrl: './archive-page.css',
 })

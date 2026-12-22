@@ -35,9 +35,27 @@ import { PinPrompt } from './shared/pin-prompt';
         }
         @switch (access()) {
           @case ('admin') {
-            <span class="access access-admin" title="Admin: you can edit and delete events and photos">
-              <app-icon name="shield" /> <span class="access-label">Admin</span>
-            </span>
+            <div class="admin-menu">
+              <button
+                type="button"
+                class="access access-admin"
+                aria-haspopup="menu"
+                [attr.aria-expanded]="menuOpen()"
+                aria-controls="admin-menu"
+                title="Admin menu"
+                (click)="toggleMenu($event)"
+              >
+                <app-icon name="shield" /> <span class="access-label">Admin</span> <app-icon name="chevron-down" />
+              </button>
+              @if (menuOpen()) {
+                <div id="admin-menu" class="menu" role="menu" (keydown)="onMenuKeydown($event)">
+                  <a role="menuitem" routerLink="/archive" (click)="closeMenu()"><app-icon name="archive" /> Photo archive</a>
+                  <a role="menuitem" routerLink="/settings" (click)="closeMenu()"><app-icon name="settings" /> App settings</a>
+                  <hr />
+                  <button type="button" role="menuitem" (click)="closeMenu(); lockAdmin()"><app-icon name="logout" /> Sign out of admin</button>
+                </div>
+              }
+            </div>
           }
           @case ('guest') {
             <span class="access access-guest" title="Guest: this event is unlocked with its PIN">
@@ -64,12 +82,10 @@ import { PinPrompt } from './shared/pin-prompt';
     </main>
 
     <footer class="app-footer">
-      <a routerLink="/archive" class="footer-link"><app-icon name="archive" /> Photo archive</a>
       @if (!events.admin()) {
-        <span aria-hidden="true">·</span>
         <button type="button" class="footer-link" (click)="openAdmin()"><app-icon name="lock" /> Admin</button>
+        <span aria-hidden="true">·</span>
       }
-      <span aria-hidden="true">·</span>
       <span>{{ appName }} {{ version }}</span>
     </footer>
 
@@ -83,6 +99,10 @@ import { PinPrompt } from './shared/pin-prompt';
     </dialog>
   `,
   styleUrl: './app.css',
+  host: {
+    '(document:click)': 'closeMenu()',
+    '(document:keydown.escape)': 'closeMenu()',
+  },
 })
 export class App {
   protected readonly store = inject(PhotoStore);
@@ -91,9 +111,11 @@ export class App {
   private readonly config = inject(PHOTOZ_CONFIG);
   protected readonly appName = this.config.appName;
   /** Stamped into index.html at build time (see tools/build-deploy.sh). */
-  protected readonly version = readVersion(inject(DOCUMENT));
+  private readonly document = inject(DOCUMENT);
+  protected readonly version = readVersion(this.document);
   private readonly adminDialog = viewChild.required<ElementRef<HTMLDialogElement>>('adminDialog');
   protected readonly adminOpen = signal(false);
+  protected readonly menuOpen = signal(false);
 
   protected readonly eventName = computed(() => {
     const event = this.events.currentEvent();
@@ -143,6 +165,30 @@ export class App {
       const timer = setTimeout(() => this.refreshAccess(), Math.max(0, Date.parse(until) - Date.now()) + 1000);
       onCleanup(() => clearTimeout(timer));
     });
+  }
+
+  protected toggleMenu(event: Event): void {
+    event.stopPropagation(); // the document click handler would close it again
+    this.menuOpen.update((open) => !open);
+    if (this.menuOpen()) {
+      setTimeout(() => this.document.querySelector<HTMLElement>('#admin-menu [role="menuitem"]')?.focus());
+    }
+  }
+
+  protected closeMenu(): void {
+    this.menuOpen.set(false);
+  }
+
+  /** Arrow keys move between menu items (standard menu keyboard behaviour). */
+  protected onMenuKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return;
+    }
+    event.preventDefault();
+    const items = Array.from(this.document.querySelectorAll<HTMLElement>('#admin-menu [role="menuitem"]'));
+    const index = items.indexOf(this.document.activeElement as HTMLElement);
+    const next = event.key === 'ArrowDown' ? index + 1 : index - 1;
+    items[(next + items.length) % items.length]?.focus();
   }
 
   protected openAdmin(): void {

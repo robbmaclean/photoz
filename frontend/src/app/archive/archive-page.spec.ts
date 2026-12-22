@@ -62,7 +62,14 @@ describe('ArchivePage', () => {
     return harness.routeNativeElement as HTMLElement;
   }
 
+  it('is admin-only: visitors get the admin PIN prompt', async () => {
+    const page = await render();
+    expect(page.querySelector('app-pin-prompt')).not.toBeNull();
+    expect(page.querySelector('a.event-link')).toBeNull();
+  });
+
   it('lists events by year with date, midnight marker, title, count and tooltip', async () => {
+    admin = true;
     const page = await render();
 
     expect(Array.from(page.querySelectorAll('h3')).map((h) => h.textContent?.trim())).toEqual(['2026', '2025']);
@@ -74,7 +81,6 @@ describe('ArchivePage', () => {
     expect(links[0]?.title).toContain('Duration: 6 h 30 min');
     expect(links[1]?.querySelector('.event-label')?.textContent).toBe('08/21/2025 Smith wedding');
     expect(links[1]?.querySelector('.event-lock')).not.toBeNull();
-    expect(page.textContent).not.toContain('PIN');
   });
 
   it('shows PINs and admin actions to admins, and deletes after confirmation', async () => {

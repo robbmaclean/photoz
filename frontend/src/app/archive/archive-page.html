@@ -1,4 +1,7 @@
 <section class="archive">
+  @if (events.loaded() && !events.admin()) {
+    <app-pin-prompt heading="Admin sign-in" hint="The photo archive is for the admin. Enter the admin PIN." (unlocked)="events.load()" />
+  } @else {
   <h2 class="archive-title"><app-icon name="archive" /> Photo archive</h2>
 
   @if (message()) {
@@ -76,5 +79,6 @@
         Widen an event's range to include them.
       </p>
     }
+  }
   }
 </section>

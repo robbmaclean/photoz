@@ -49,6 +49,7 @@ describe('App shell access indicator', () => {
     expect(el.querySelector('.access-admin')?.textContent).toContain('Admin');
     expect(el.querySelector('.admin-banner')?.textContent).toContain('Admin mode');
     expect(el.querySelector('footer')?.textContent).not.toContain('Admin');
+    expect(el.querySelector('footer')?.textContent).not.toContain('Photo archive');
 
     el.querySelector<HTMLButtonElement>('.admin-banner-exit')?.click();
     await vi.waitFor(() => expect(lockAdmin).toHaveBeenCalled());
@@ -59,8 +60,29 @@ describe('App shell access indicator', () => {
     expect(el.querySelector('.access-guest')?.textContent).toContain('Guest');
     expect(el.querySelector('footer')?.textContent).toContain('Admin');
   });
-});
 
+  it('opens the admin menu with archive, settings and sign-out', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.menu')).toBeNull();
+
+    el.querySelector<HTMLButtonElement>('button.access-admin')?.click();
+    fixture.detectChanges();
+    const items = Array.from(el.querySelectorAll<HTMLElement>('.menu [role="menuitem"]'));
+    expect(items.map((i) => i.textContent?.trim())).toEqual(['Photo archive', 'App settings', 'Sign out of admin']);
+    expect(items[0]?.getAttribute('href')).toBe('/archive');
+    expect(items[1]?.getAttribute('href')).toBe('/settings');
+
+    document.dispatchEvent(new MouseEvent('click'));
+    fixture.detectChanges();
+    expect(el.querySelector('.menu')).toBeNull();
+
+    el.querySelector<HTMLButtonElement>('button.access-admin')?.click();
+    fixture.detectChanges();
+    el.querySelectorAll<HTMLButtonElement>('.menu button[role="menuitem"]')[0]?.click();
+    await vi.waitFor(() => expect(lockAdmin).toHaveBeenCalled());
+  });
+});
 describe('readVersion', () => {
   const docWith = (content: string | null) => {
     const doc = document.implementation.createHTMLDocument('');

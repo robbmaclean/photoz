@@ -107,13 +107,13 @@ final class ApiTest extends TestCase
         $cookie = $this->unlock('1234', cookie: $cookie);
         $this->assertNotNull($this->json($this->get('listEvents', cookie: $cookie))['adminExpiresAt']);
 
-        $this->now += 13 * 3600;
+        $this->now += 16 * 60;
         $events = $this->json($this->get('listEvents', cookie: $cookie));
-        $this->assertFalse($events['admin'], 'admin expires after 12 h');
+        $this->assertFalse($events['admin'], 'admin expires after 15 minutes by default');
         $this->assertNull($events['adminExpiresAt']);
         $this->assertTrue($events['events'][0]['unlocked'], '...and the browser falls back to its guest unlock');
 
-        $this->now += 398 * 86400;
+        $this->now += 399 * 86400;
         $this->assertSame(200, $this->get('listPhotos', ['event' => '1'], $cookie)->status);
     }
 
@@ -456,5 +456,52 @@ final class ApiTest extends TestCase
 
         $this->addImage('single.jpg', 1_700_000_900, 64, 48); // re-uploaded by sync
         $this->assertSame([], $this->json($this->get('listPhotos', ['event' => '1'], $cookie))['photos']);
+    }
+
+    public function testSettingsAreAdminOnlyAndValidated(): void
+    {
+        $this->assertSame(403, $this->get('settings')->status);
+        $cookie = $this->unlock('1234');
+
+        $current = $this->json($this->get('settings', cookie: $cookie));
+        $this->assertSame(15, $current['adminSessionMinutes']);
+        $this->assertTrue($current['adminPinIsDefault']);
+        $this->assertArrayNotHasKey('adminPin', $current);
+
+        $this->assertSame(400, $this->post('settings', ['adminSessionMinutes' => 0], $cookie)->status);
+        $this->assertSame(400, $this->post('settings', ['adminSessionMinutes' => '30'], $cookie)->status);
+        $this->assertSame(400, $this->post('settings', ['adminPin' => '12'], $cookie)->status);
+        $this->assertSame(400, $this->post('settings', ['newEventPin' => '1234'], $cookie)->status, 'must differ from the admin PIN');
+        $this->assertFileDoesNotExist($this->root . '/data/settings.json');
+    }
+
+    public function testSavedSettingsTakeEffect(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+        $cookie = $this->unlock('1234');
+
+        $saved = $this->json($this->post('settings', ['adminSessionMinutes' => 60, 'adminPin' => '4826', 'newEventPin' => '2468'], $cookie));
+        $this->assertSame(60, $saved['adminSessionMinutes']);
+        $this->assertSame('2468', $saved['newEventPin']);
+        $this->assertFalse($saved['adminPinIsDefault']);
+
+        $this->assertSame(403, $this->post('session', ['pin' => '1234'], ip: '10.1.1.1')->status, 'old admin PIN no longer works');
+        $fresh = $this->unlock('4826');
+        $this->now += 59 * 60;
+        $this->assertTrue($this->json($this->get('listEvents', cookie: $fresh))['admin'], 'admin lasts the configured 60 minutes');
+    }
+
+    public function testGuestsOnlySeeTheCurrentAndTheirUnlockedEvents(): void
+    {
+        $this->addImage('one.jpg', 1_700_000_000);
+        $this->addImage('two.jpg', 1_700_500_000);
+        $this->addImage('three.jpg', 1_701_000_000);
+        $this->get('listEvents');
+
+        $this->assertSame([3], array_column($this->json($this->get('listEvents'))['events'], 'id'));
+        $guest = $this->unlock('1001', 1);
+        $this->assertSame([3, 1], array_column($this->json($this->get('listEvents', cookie: $guest))['events'], 'id'));
+        $this->assertSame([3, 2, 1], array_column($this->json($this->get('listEvents', cookie: $this->unlock('1234')))['events'], 'id'));
     }
 }

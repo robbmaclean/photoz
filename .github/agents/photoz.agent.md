@@ -51,7 +51,8 @@ continue development (features, fixes, maintenance) without regressing anything 
 - **Requirement changes since docs/requirements.md** (owner decisions, they override the doc):
   events + archive, PIN protection (event PINs + admin PIN — "light security, PIN not password"), admin
   edit/delete of events, deleting photo files on event delete, version in the footer, GitHub Actions deploy,
-  guest unlocks that don't expire + admin mode as a 12 h layer with a visible Guest/Admin indicator and banner,
+  guest unlocks that don't expire + admin mode as a short (default 15 min, configurable) layer with a visible Guest/Admin indicator and banner,
+  admin menu (header) with Photo archive / App settings / Sign out, archive + settings pages admin-only,
   `?pin=` in links, editable event PINs, collage grouping (originals hidden behind collages), admin delete of
   single photos/collages from the viewer, generated dev sample events.
 - **Security:** treat `?photo=` filenames as identifiers, not paths; prevent traversal and symlink escape; photos
@@ -77,7 +78,8 @@ continue development (features, fixes, maintenance) without regressing anything 
     `deepLinkTimeoutMs` 2 min, `pageSize` 60, `apiBaseUrl` `api`, `timeZone` `America/Los_Angeles`).
   - Routes (`app.routes.ts`): `''` → `home/home-page` (redirects to `/events/{activeEventId}`; with `?photo=` it
     polls `api/locate.php` until the photo's event is known, then `/events/{id}?photo=…`, with the waiting /
-    timeout / "Keep waiting" UI); `events/:id` → `gallery/gallery-page`; `archive` → `archive/archive-page`.
+    timeout / "Keep waiting" UI); `events/:id` → `gallery/gallery-page`; `archive` → `archive/archive-page`; `settings` → `settings/settings-page` (both admin-only:
+    they render an admin `pin-prompt` until `events.admin()`).
   - `photos/photo.model.ts` — TS mirror of the contract. `photo-api.ts` — native `fetch` of
     `photos.php?event={id}` with `If-None-Match`/304 (`cache: 'no-store'`); ETag is per event and **reset on any
     error** (else a re-unlocked event gets a 304 with an empty list). `photo-store.ts` — polling store for one event
@@ -108,7 +110,8 @@ continue development (features, fixes, maintenance) without regressing anything 
     status, **access chip** (`Admin` amber with shield / `Guest` grey with key, computed from `events.admin()` and
     `currentEvent().unlocked`). **Admin banner** under the header while admin ("Admin mode · … until 7:07 AM" +
     **Exit admin mode** → `session.php {action: lock}`); an effect reloads events/photos when `adminExpiresAt`
-    passes so the UI falls back to guest access. Footer: Photo archive, "🔒 Admin" sign-in (hidden while admin —
+    passes so the UI falls back to guest access. The amber Admin chip is the **admin menu** button (`aria-haspopup=menu`; closes on document click/Escape;
+    arrow keys move focus): Photo archive, App settings, Sign out of admin. Footer: "🔒 Admin" sign-in (hidden while admin —
     the old footer "Admin" button that silently signed out confused the owner), version.
   - `viewer/` — `<dialog>` viewer, Download, Share, admin **Delete**; for a collage the stage scrolls
     (`.with-originals`): collage sized to leave a peek, then an "Original photos (n)" grid (open + download);
@@ -127,7 +130,7 @@ continue development (features, fixes, maintenance) without regressing anything 
   - `api/config.php` (+ server-only `api/config.local.php`, never deployed, holds the real `adminPin`) —
     `mediaDir`, `apiUrl`, `cacheDir` (`<site>/../photoz-cache`), `dataDir` (`<site>/../photoz-data`), `adminPin`
     (default `1234` = `Config::DEFAULT_ADMIN_PIN`), `timeZone`, `eventEndHour` 6, `eventPinDigits` 4,
-    `adminSessionHours` 12, `eventSessionDays` 400, `newEventPin`, `collageWindowSeconds` 30, PIN throttling, upload/thumbnail settings.
+    `adminSessionMinutes` 15, `eventSessionDays` 400, `newEventPin`, `collageWindowSeconds` 30, PIN throttling, upload/thumbnail settings.
   - `api/lib/` (blocked by its own `.htaccess`): `PhotoLibrary` (discovery, filename allow-list regex, no `..`,
     no symlinks, realpath must stay in mediaDir; doesn't cache "invalid" for files changed < 60 s ago),
     `ImageValidator`, `MetadataCache`, `Thumbnailer`, `JsonFile` (locked read-modify-write of a JSON file, atomic
@@ -171,8 +174,8 @@ continue development (features, fixes, maintenance) without regressing anything 
 
 ### PINs, sessions and throttling
 - `api/session.php` POST `{pin, eventId}`: the admin PIN (accepted at any prompt, it unlocks everything) → admin
-  for `adminSessionHours` (12); an event PIN → that event for `eventSessionDays` (400 = browser cookie limit,
-  i.e. guest access "never" expires). Admin is a layer on top: POST `{action: "lock"}` or the 12 h timeout ends
+  for `adminSessionMinutes` (15); an event PIN → that event for `eventSessionDays` (400 = browser cookie limit,
+  i.e. guest access "never" expires). Admin is a layer on top: POST `{action: "lock"}` or the timeout ends
   admin mode and the browser keeps its guest unlocks. `events.php` returns `adminExpiresAt`. GET returns
   `{admin, unlockedEventIds}`.
 - `?pin=` in links: handled by the frontend (gallery unlocks, then strips it). The owner may put `&pin=` in the
@@ -187,7 +190,15 @@ continue development (features, fixes, maintenance) without regressing anything 
   (no parallel-request bypass); 8 failures per IP per 15 min; 30 failures site-wide per hour → site-wide lockout
   1 h doubling per repeat (max 24 h, escalation forgotten after a quiet day); a correct PIN never resets counters.
   Uses `REMOTE_ADDR` only (never trust `X-Forwarded-For`).
-- Public without PIN: `events.php` (names, dates, counts — no PINs), `locate.php` (event id of a filename).
+- Public without PIN: `events.php` (only the current event + events this browser unlocked; admins get all with
+  PINs), `locate.php` (event id of a filename).
+
+### App settings — `Settings` + `api/settings.php` (admin only)
+- Editable keys: `adminPin` (write-only), `adminSessionMinutes` 1–1440, `eventSessionDays` 1–400, `eventEndHour`
+  0–23, `collageWindowSeconds` 0–600, `newEventPin` ('' or 4–12 digits, ≠ admin PIN). Saved to
+  `dataDir/settings.json`; `Settings::apply()` merges them into the raw config in `bootstrap.php` (and in the test
+  fixtures). Precedence: `config.php` < `config.local.php` < settings.json. GET never returns the admin PIN, only
+  `adminPinIsDefault`. Contract: `contracts/app-settings.schema.json`; frontend `settings/settings-api.ts` + page.
   Everything image-related returns 401 until unlocked; image responses are `Cache-Control: private`.
 
 ### Upload completion detection (important, keep it)

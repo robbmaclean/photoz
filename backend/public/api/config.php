@@ -16,6 +16,10 @@ declare(strict_types=1);
  * api/config.local.php returning an array with only the keys to change.
  * config.local.php is not part of the deployment artifact, so redeploying
  * never overwrites it.
+ *
+ * Some values can also be changed by admins on the App settings page; those are saved in
+ * <dataDir>/settings.json and take precedence over this file and config.local.php:
+ * adminPin, adminSessionMinutes, eventSessionDays, eventEndHour, collageWindowSeconds, newEventPin.
  */
 
 $siteRoot = dirname(__DIR__);
@@ -52,9 +56,10 @@ $config = [
     // change each event's PIN in the archive.
     'newEventPin' => '',
 
-    // Admin unlocks last adminSessionHours. Event (guest) unlocks last eventSessionDays
+    // Admin sign-ins end automatically after adminSessionMinutes (short, so signing in on a guest's
+    // phone is safe if you forget to sign out). Event (guest) unlocks last eventSessionDays
     // (400 days is the longest browsers keep a cookie).
-    'adminSessionHours' => 12,
+    'adminSessionMinutes' => 15,
     'eventSessionDays' => 400,
 
     // A photo whose size differs from the event's usual size is a collage when standard-size photos
