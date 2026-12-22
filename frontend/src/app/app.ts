@@ -41,36 +41,55 @@ import { PinPrompt } from './shared/pin-prompt';
             <span class="status-label">{{ statusLabel() }}</span>
           </span>
         }
-        @switch (access()) {
-          @case ('admin') {
-            <div class="admin-menu">
-              <button
-                type="button"
-                class="access access-admin"
-                aria-haspopup="menu"
-                [attr.aria-expanded]="menuOpen()"
-                aria-controls="admin-menu"
-                title="Admin menu"
-                (click)="toggleMenu($event)"
-              >
-                <app-icon name="shield" /> <span class="access-label">Admin</span> <app-icon name="chevron-down" />
-              </button>
-              @if (menuOpen()) {
-                <div id="admin-menu" class="menu" role="menu" (keydown)="onMenuKeydown($event)">
-                  <a role="menuitem" routerLink="/archive" (click)="closeMenu()"><app-icon name="archive" /> Photo archive</a>
-                  <a role="menuitem" routerLink="/settings" (click)="closeMenu()"><app-icon name="settings" /> App settings</a>
-                  <hr />
-                  <button type="button" role="menuitem" (click)="closeMenu(); lockAdmin()"><app-icon name="logout" /> Sign out of admin</button>
-                </div>
+        <div class="access-menu">
+          <button
+            type="button"
+            class="access"
+            [class.access-admin]="access() === 'admin'"
+            [class.access-guest]="access() === 'guest'"
+            [class.access-none]="access() === null"
+            aria-haspopup="menu"
+            [attr.aria-expanded]="menuOpen()"
+            aria-controls="access-menu"
+            [attr.aria-label]="accessTitle()"
+            [title]="accessTitle()"
+            (click)="toggleMenu($event)"
+          >
+            @switch (access()) {
+              @case ('admin') {
+                <app-icon name="shield" /> <span class="access-label">Admin</span>
+              }
+              @case ('guest') {
+                <app-icon name="key" /> <span class="access-label">Guest</span>
+              }
+              @default {
+                <app-icon name="key" />
+              }
+            }
+            <app-icon name="chevron-down" />
+          </button>
+          @if (menuOpen()) {
+            <div id="access-menu" class="menu" role="menu" (keydown)="onMenuKeydown($event)">
+              @if (events.admin()) {
+                <a role="menuitem" routerLink="/archive" (click)="closeMenu()"><app-icon name="archive" /> Photo archive</a>
+                <a role="menuitem" routerLink="/settings" (click)="closeMenu()"><app-icon name="settings" /> App settings</a>
+                <hr />
+              }
+              @if (guestApplicable()) {
+                @if (guestSignedIn()) {
+                  <button type="button" role="menuitem" (click)="closeMenu(); guestLogout()"><app-icon name="logout" /> Guest Logout</button>
+                } @else {
+                  <button type="button" role="menuitem" (click)="closeMenu(); openSignIn('guest')"><app-icon name="key" /> Guest Login</button>
+                }
+              }
+              @if (events.admin()) {
+                <button type="button" role="menuitem" (click)="closeMenu(); lockAdmin()"><app-icon name="logout" /> Admin Logout</button>
+              } @else {
+                <button type="button" role="menuitem" (click)="closeMenu(); openSignIn('admin')"><app-icon name="shield" /> Admin Login</button>
               }
             </div>
           }
-          @case ('guest') {
-            <span class="access access-guest" title="Guest: this event is unlocked with its PIN">
-              <app-icon name="key" /> <span class="access-label">Guest</span>
-            </span>
-          }
-        }
+        </div>
       </div>
     </header>
 
@@ -91,16 +110,23 @@ import { PinPrompt } from './shared/pin-prompt';
 
     <footer class="app-footer">
       @if (!events.admin()) {
-        <button type="button" class="footer-link" (click)="openAdmin()"><app-icon name="lock" /> Admin</button>
+        <button type="button" class="footer-link" (click)="openSignIn('admin')"><app-icon name="lock" /> Admin</button>
         <span aria-hidden="true">·</span>
       }
       <span>{{ appName }} {{ version }}</span>
     </footer>
 
-    <dialog #adminDialog class="admin-dialog" aria-label="Admin sign-in" (close)="adminOpen.set(false)">
-      @if (adminOpen()) {
-        <app-pin-prompt heading="Admin sign-in" hint="Enter the admin PIN." (unlocked)="onAdminUnlocked()" />
-        <button type="button" class="icon-button admin-close" (click)="adminDialog.close()" aria-label="Close">
+    <dialog #signInDialog class="admin-dialog" [attr.aria-label]="signIn() === 'guest' ? 'Guest sign-in' : 'Admin sign-in'" (close)="signIn.set(null)">
+      @switch (signIn()) {
+        @case ('admin') {
+          <app-pin-prompt admin heading="Admin sign-in" hint="Enter the admin PIN." (unlocked)="onSignedIn()" />
+        }
+        @case ('guest') {
+          <app-pin-prompt [eventId]="events.currentEventId()" heading="Guest sign-in" (unlocked)="onSignedIn()" />
+        }
+      }
+      @if (signIn()) {
+        <button type="button" class="icon-button admin-close" (click)="signInDialog.close()" aria-label="Close">
           <app-icon name="close" />
         </button>
       }
@@ -131,9 +157,10 @@ export class App {
   /** Stamped into index.html at build time (see tools/build-deploy.sh). */
   private readonly document = inject(DOCUMENT);
   protected readonly version = readVersion(this.document);
-  private readonly adminDialog = viewChild.required<ElementRef<HTMLDialogElement>>('adminDialog');
+  private readonly signInDialog = viewChild.required<ElementRef<HTMLDialogElement>>('signInDialog');
   private readonly eventDialog = viewChild.required<ElementRef<HTMLDialogElement>>('eventDialog');
-  protected readonly adminOpen = signal(false);
+  /** Which sign-in prompt is open: guest (event PIN only) or admin (admin PIN only). */
+  protected readonly signIn = signal<'admin' | 'guest' | null>(null);
   protected readonly editOpen = signal(false);
   protected readonly menuOpen = signal(false);
 
@@ -143,13 +170,32 @@ export class App {
   });
   protected readonly showStatus = computed(() => this.events.currentEventId() !== null && this.store.status() === 'ready');
 
-  /** Admin wins; otherwise "guest" when the event in view is unlocked with its PIN (open events need none). */
+  /** Guest sign-in/out only makes sense on an event page for an event that has a PIN. */
+  protected readonly guestApplicable = computed(() => {
+    const event = this.events.currentEvent();
+    return event !== null && !event.open;
+  });
+  protected readonly guestSignedIn = computed(() => {
+    const id = this.events.currentEventId();
+    return this.guestApplicable() && id !== null && this.events.unlockedEventIds().includes(id);
+  });
+
+  /** Admin wins; otherwise "guest" when this browser signed in to the event in view with its PIN. */
   protected readonly access = computed<'admin' | 'guest' | null>(() => {
     if (this.events.admin()) {
       return 'admin';
     }
-    const event = this.events.currentEvent();
-    return event?.unlocked && !event.open ? 'guest' : null;
+    return this.guestSignedIn() ? 'guest' : null;
+  });
+  protected readonly accessTitle = computed(() => {
+    switch (this.access()) {
+      case 'admin':
+        return this.guestSignedIn() ? 'Signed in as admin and guest' : 'Signed in as admin';
+      case 'guest':
+        return 'Signed in as guest';
+      default:
+        return 'Sign in';
+    }
   });
 
   protected readonly adminUntilText = computed(() => {
@@ -192,7 +238,7 @@ export class App {
     event.stopPropagation(); // the document click handler would close it again
     this.menuOpen.update((open) => !open);
     if (this.menuOpen()) {
-      setTimeout(() => this.document.querySelector<HTMLElement>('#admin-menu [role="menuitem"]')?.focus());
+      setTimeout(() => this.document.querySelector<HTMLElement>('#access-menu [role="menuitem"]')?.focus());
     }
   }
 
@@ -206,19 +252,28 @@ export class App {
       return;
     }
     event.preventDefault();
-    const items = Array.from(this.document.querySelectorAll<HTMLElement>('#admin-menu [role="menuitem"]'));
+    const items = Array.from(this.document.querySelectorAll<HTMLElement>('#access-menu [role="menuitem"]'));
     const index = items.indexOf(this.document.activeElement as HTMLElement);
     const next = event.key === 'ArrowDown' ? index + 1 : index - 1;
     items[(next + items.length) % items.length]?.focus();
   }
 
-  protected openAdmin(): void {
-    this.adminOpen.set(true);
-    this.adminDialog().nativeElement.showModal?.();
+  protected openSignIn(kind: 'admin' | 'guest'): void {
+    this.signIn.set(kind);
+    this.signInDialog().nativeElement.showModal?.();
   }
 
-  protected onAdminUnlocked(): void {
-    this.adminDialog().nativeElement.close();
+  protected onSignedIn(): void {
+    this.signInDialog().nativeElement.close?.();
+    this.signIn.set(null);
+    this.refreshAccess();
+  }
+
+  protected async guestLogout(): Promise<void> {
+    const id = this.events.currentEventId();
+    if (id !== null) {
+      await this.api.forgetEvent(id).catch(() => undefined);
+    }
     this.refreshAccess();
   }
 

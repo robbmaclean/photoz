@@ -25,6 +25,8 @@ export interface EventListResponse {
   admin: boolean;
   /** When admin mode ends (the browser then falls back to its guest unlocks); null when not admin. */
   adminExpiresAt: string | null;
+  /** Events this browser signed in to with an event PIN (guest sign-ins; independent of admin mode). */
+  unlockedEventIds: number[];
   unassignedPhotoCount: number;
   events: PhotoEvent[];
 }

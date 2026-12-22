@@ -26,7 +26,7 @@ final class ApiTest extends TestCase
     /** Unlocks with a PIN and returns the session cookie value. */
     private function unlock(string $pin, ?int $eventId = null, ?string $cookie = null): string
     {
-        $response = $this->post('session', ['pin' => $pin, 'eventId' => $eventId], $cookie);
+        $response = $this->post('session', $eventId === null ? ['pin' => $pin, 'admin' => true] : ['pin' => $pin, 'eventId' => $eventId], $cookie);
         $this->assertSame(200, $response->status, $response->body);
         preg_match('/^photoz_session=([^;]*)/', $response->headers['Set-Cookie'], $m);
 
@@ -185,17 +185,44 @@ final class ApiTest extends TestCase
         $this->get('listEvents');
         $public = '198.51.100.20';
 
-        $this->assertSame(200, $this->post('session', ['pin' => '1234'], ip: $public)->status, 'grace period after install');
+        $this->assertSame(200, $this->post('session', ['pin' => '1234', 'admin' => true], ip: $public)->status, 'grace period after install');
 
         $this->now += 25 * 3600;
-        $refused = $this->post('session', ['pin' => '1234'], ip: $public);
+        $refused = $this->post('session', ['pin' => '1234', 'admin' => true], ip: $public);
         $this->assertSame(403, $refused->status);
         $this->assertSame('forbidden', $this->json($refused)['error']['code']);
-        $this->assertSame(200, $this->post('session', ['pin' => '1234'], ip: '192.168.1.5')->status, 'local network (dev)');
+        $this->assertSame(200, $this->post('session', ['pin' => '1234', 'admin' => true], ip: '192.168.1.5')->status, 'local network (dev)');
 
-        $custom = $this->api(['adminPin' => '4826'])->session(new Request('POST', [], '{"pin":"4826"}', contentType: 'application/json', ip: $public, now: $this->now));
+        $custom = $this->api(['adminPin' => '4826'])->session(new Request('POST', [], '{"pin":"4826","admin":true}', contentType: 'application/json', ip: $public, now: $this->now));
         $this->assertSame(200, $custom->status);
-        $this->assertSame(403, $this->api(['adminPin' => '4826'])->session(new Request('POST', [], '{"pin":"1234"}', contentType: 'application/json', ip: '192.168.1.5', now: $this->now))->status);
+        $this->assertSame(403, $this->api(['adminPin' => '4826'])->session(new Request('POST', [], '{"pin":"1234","admin":true}', contentType: 'application/json', ip: '192.168.1.5', now: $this->now))->status);
+    }
+
+    public function testGuestAndAdminSignInsAreSeparate(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+
+        $this->assertSame(403, $this->post('session', ['pin' => '1234', 'eventId' => 1])->status, 'admin PIN is refused at a guest prompt');
+        $this->assertSame(403, $this->post('session', ['pin' => '1001', 'admin' => true])->status, 'event PIN is refused at the admin prompt');
+        $this->assertSame(400, $this->post('session', ['pin' => '1001'])->status, 'a guest sign-in needs an event');
+    }
+
+    public function testGuestSignOutForgetsOnlyThatEvent(): void
+    {
+        $this->addImage('old.jpg', 1_700_000_000);
+        $this->addImage('new.jpg', 1_700_500_000);
+        $this->get('listEvents');
+        $cookie = $this->unlock('1001', 1);
+        $cookie = $this->unlock('1002', 2, $cookie);
+        $cookie = $this->unlock('1234', cookie: $cookie);
+        $this->assertSame([1, 2], $this->json($this->get('listEvents', cookie: $cookie))['unlockedEventIds']);
+
+        $response = $this->post('session', ['action' => 'forget', 'eventId' => 2], $cookie);
+        preg_match('/^photoz_session=([^;]*)/', $response->headers['Set-Cookie'], $m);
+
+        $this->assertSame(['admin' => true, 'unlockedEventIds' => [1]], $this->json($response));
+        $this->assertSame([1], $this->json($this->get('listEvents', cookie: $m[1]))['unlockedEventIds']);
     }
 
     public function testAdminLockKeepsEventUnlocks(): void
@@ -243,7 +270,7 @@ final class ApiTest extends TestCase
 
     public function testEmptyGalleryHasNoEvents(): void
     {
-        $this->assertSame(['activeEventId' => null, 'admin' => false, 'adminExpiresAt' => null, 'unassignedPhotoCount' => 0, 'events' => []], $this->json($this->get('listEvents')));
+        $this->assertSame(['activeEventId' => null, 'admin' => false, 'adminExpiresAt' => null, 'unlockedEventIds' => [], 'unassignedPhotoCount' => 0, 'events' => []], $this->json($this->get('listEvents')));
     }
 
     public function testInvalidAndUnknownEvents(): void
@@ -507,7 +534,7 @@ final class ApiTest extends TestCase
         $this->assertSame('2468', $saved['newEventPin']);
         $this->assertFalse($saved['adminPinIsDefault']);
 
-        $this->assertSame(403, $this->post('session', ['pin' => '1234'], ip: '10.1.1.1')->status, 'old admin PIN no longer works');
+        $this->assertSame(403, $this->post('session', ['pin' => '1234', 'admin' => true], ip: '10.1.1.1')->status, 'old admin PIN no longer works');
         $fresh = $this->unlock('4826');
         $this->now += 59 * 60;
         $this->assertTrue($this->json($this->get('listEvents', cookie: $fresh))['admin'], 'admin lasts the configured 60 minutes');

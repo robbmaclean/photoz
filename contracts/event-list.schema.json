@@ -5,11 +5,12 @@
   "description": "Response of GET api/events.php. Events (photo bursts) newest first. Admins get all events (with `pin`); everyone else gets only the current event and the events this browser unlocked. Mirrored by frontend/src/app/events/event.model.ts and Api::listEvents.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["activeEventId", "admin", "adminExpiresAt", "unassignedPhotoCount", "events"],
+  "required": ["activeEventId", "admin", "adminExpiresAt", "unlockedEventIds", "unassignedPhotoCount", "events"],
   "properties": {
     "activeEventId": { "type": ["integer", "null"], "description": "Newest event (the default gallery), or null when there are no photos." },
     "admin": { "type": "boolean", "description": "True when this browser has unlocked the admin PIN." },
     "adminExpiresAt": { "type": ["string", "null"], "format": "date-time", "description": "When admin mode ends (then the browser falls back to its guest unlocks). Null when not admin." },
+    "unlockedEventIds": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Events this browser signed in to with an event PIN (guest sign-ins; independent of admin mode)." },
     "unassignedPhotoCount": { "type": "integer", "minimum": 0, "description": "Photos outside every event's range (only after manual edits). Always 0 for non-admins." },
     "events": { "type": "array", "items": { "$ref": "#/$defs/Event" } }
   },

@@ -2,7 +2,7 @@
   @if (!events.loaded()) {
     <div class="spinner" role="status" aria-label="Loading"></div>
   } @else if (!events.admin()) {
-    <app-pin-prompt heading="Admin sign-in" hint="Enter the admin PIN to change the app settings." (unlocked)="events.load()" />
+    <app-pin-prompt admin heading="Admin sign-in" hint="Enter the admin PIN to change the app settings." (unlocked)="events.load()" />
   } @else {
     <h2 class="page-title"><app-icon name="settings" /> App settings</h2>
 
