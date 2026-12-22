@@ -48,6 +48,8 @@ See [Production build & deployment](#production-build--deployment) for details.
 | Archive (admin) | Admin menu → **Photo archive** → events by year: `12/12/2026+ Name (n photos)`; `+` = went past midnight; hover = start/end/duration. |
 | Access chip | Header shows **Guest** (event unlocked with its PIN) or **Admin** (admin PIN). |
 | Event PIN | Unlocks one event in that browser for good (400 days, the browser maximum). Give it to your guests or put it in the QR link. |
+| No PIN (open event) | Edit the event and clear the PIN field → anyone with the link can view it (archive shows **No PIN**). Enter a PIN again to lock it. |
+| Edit the event in view | As admin, the ✏️ next to the event name in the header opens the same edit form as the archive. |
 | Admin PIN | Default **`1234`** — works locally, but on the server only for the first 24 h: set your own (App settings)! Footer **🔒 Admin** to sign in. Unlocks everything, shows each event's PIN, enables ✏️ edit (name/start/end/PIN), 🗑️ delete event, and **Delete** in the photo viewer. A banner shows admin mode with **Exit admin mode**; it also ends after **15 minutes** (configurable). Either way you drop back to your guest access. |
 | Admin menu | The amber **Admin ▾** button in the header (admins only): **Photo archive**, **App settings**, **Sign out of admin**. |
 | App settings (admin) | Admin sign-in duration, guest access duration, new-event end hour, PIN for new events, collage window, change admin PIN. Saved on the server (`photoz-data/settings.json`) and used immediately. |

@@ -18,6 +18,7 @@ describe('ArchivePage', () => {
       firstPhotoAt: '2026-12-13T03:00:00Z',
       lastPhotoAt: '2026-12-13T09:30:00Z',
       unlocked: true,
+      open: false,
       pin: '4821',
     },
     {
@@ -28,8 +29,9 @@ describe('ArchivePage', () => {
       photoCount: 1,
       firstPhotoAt: '2025-08-22T02:00:00Z',
       lastPhotoAt: '2025-08-22T05:00:00Z',
-      unlocked: false,
-      pin: '1111',
+      unlocked: true,
+      open: true,
+      pin: '',
     },
   ];
 
@@ -80,7 +82,7 @@ describe('ArchivePage', () => {
     expect(links[0]?.getAttribute('href')).toBe('/events/3');
     expect(links[0]?.title).toContain('Duration: 6 h 30 min');
     expect(links[1]?.querySelector('.event-label')?.textContent).toBe('08/21/2025 Smith wedding');
-    expect(links[1]?.querySelector('.event-lock')).not.toBeNull();
+    expect(links[1]?.querySelector('.event-lock')).toBeNull();
   });
 
   it('shows PINs and admin actions to admins, and deletes after confirmation', async () => {
@@ -89,6 +91,7 @@ describe('ArchivePage', () => {
     const page = await render();
 
     expect(page.textContent).toContain('PIN 4821');
+    expect(page.textContent).toContain('No PIN');
     page.querySelector<HTMLButtonElement>('button[aria-label^="Delete 12/12/2026"]')?.click();
     await vi.waitFor(() => expect(deleteEvent).toHaveBeenCalledWith(3));
     expect(confirm.mock.calls[0]?.[0]).toContain('12 photos');

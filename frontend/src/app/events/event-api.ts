@@ -44,8 +44,9 @@ export class EventApi {
     return this.request<SessionResponse>('session.php', { action: 'lock' });
   }
 
+  /** `pin` undefined = unchanged, '' = remove the PIN (open event). */
   updateEvent(id: number, name: string, start: string, end: string, pin?: string): Promise<{ id: number }> {
-    return this.request('event.php', { id, action: 'update', name, start, end, ...(pin ? { pin } : {}) });
+    return this.request('event.php', { id, action: 'update', name, start, end, ...(pin !== undefined ? { pin } : {}) });
   }
 
   deleteEvent(id: number): Promise<{ deletedPhotos: number }> {

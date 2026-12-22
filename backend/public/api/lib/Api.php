@@ -43,7 +43,7 @@ final class Api
         // Guests only learn about the current event and the events they unlocked; the archive is for admins.
         $visible = array_values(array_filter(
             $catalog->events,
-            static fn (Event $event): bool => $admin || $event->id === $active || $session->canView($event->id, $now),
+            fn (Event $event): bool => $admin || $event->id === $active || self::canView($session, $event, $now),
         ));
         $events = array_map(function (Event $event) use ($catalog, $session, $now, $admin): array {
             $photos = $catalog->photos($event->id);
@@ -57,7 +57,8 @@ final class Api
                 'photoCount' => count($photos) - $originals,
                 'firstPhotoAt' => $photos === [] ? null : self::iso($photos[array_key_last($photos)]->modifiedAt),
                 'lastPhotoAt' => $photos === [] ? null : self::iso($photos[0]->modifiedAt),
-                'unlocked' => $session->canView($event->id, $now),
+                'unlocked' => self::canView($session, $event, $now),
+                'open' => $event->pin === '',
             ];
             if ($admin) {
                 $item['pin'] = $event->pin;
@@ -89,10 +90,11 @@ final class Api
         if ($catalog instanceof Response) {
             return $catalog;
         }
-        if ($catalog->event($eventId) === null) {
+        $event = $catalog->event($eventId);
+        if ($event === null) {
             return Response::error(404, 'event_not_found', 'This event does not exist.');
         }
-        if (!$this->sessionFor($request)->canView($eventId, $request->time())) {
+        if (!self::canView($this->sessionFor($request), $event, $request->time())) {
             return Response::error(401, 'locked', 'Enter the PIN to see these photos.');
         }
 
@@ -279,8 +281,9 @@ final class Api
             return Response::error(400, 'invalid_request', 'Name must be at most 80 characters and the end must be after the start.');
         }
         $pin = $data['pin'] ?? null;
-        if ($pin !== null && (!is_string($pin) || !preg_match('/^\d{4,12}$/', $pin) || $pin === $this->config->adminPin)) {
-            return Response::error(400, 'invalid_request', 'The event PIN must be 4 to 12 digits and differ from the admin PIN.');
+        // An empty PIN makes the event open: anyone with the link can see it.
+        if ($pin !== null && (!is_string($pin) || ($pin !== '' && !preg_match('/^\d{4,12}$/', $pin)) || $pin === $this->config->adminPin)) {
+            return Response::error(400, 'invalid_request', 'The event PIN must be empty or 4 to 12 digits and differ from the admin PIN.');
         }
         $event = $this->events->update($id, $name, $start, $end, $pin);
 
@@ -471,11 +474,17 @@ final class Api
         if ($photo === null || $event === null) {
             return Response::error(404, 'photo_not_found', 'The photo was not found or is not ready yet.');
         }
-        if (!$this->sessionFor($request)->canView($event->id, $request->time())) {
+        if (!self::canView($this->sessionFor($request), $event, $request->time())) {
             return Response::error(401, 'locked', 'Enter the PIN to see this photo.');
         }
 
         return $photo;
+    }
+
+    /** Events without a PIN are open to everyone; the others need an unlock (or admin). */
+    private static function canView(Session $session, Event $event, int $now): bool
+    {
+        return $event->pin === '' || $session->canView($event->id, $now);
     }
 
     private function sessionFor(Request $request): Session

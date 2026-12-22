@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DOCUMENT, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { EventApi } from './events/event-api';
+import { EventEditForm } from './events/event-edit-form';
 import { EventStore } from './events/event-store';
 import { eventTitle } from './events/event-format';
 import { PhotoStore } from './photos/photo-store';
@@ -11,19 +12,26 @@ import { PinPrompt } from './shared/pin-prompt';
 /**
  * Access levels shown in the header:
  *   Guest — this browser unlocked the current event with its event PIN (never expires in practice).
- *   Admin — the admin PIN was entered: everything is unlocked and editable for 12 h. Admin mode is a
+ *   Admin — the admin PIN was entered: everything is unlocked and editable for adminSessionMinutes (default 15). Admin mode is a
  *           layer on top of guest access: exiting it (or its timeout) returns to the guest unlocks.
  */
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, Icon, PinPrompt],
+  imports: [RouterOutlet, RouterLink, Icon, PinPrompt, EventEditForm],
   template: `
     <header class="app-header">
       <h1 class="app-title">
         <a routerLink="/" class="app-home"><app-icon name="camera" /> {{ appName }}</a>
         @if (eventName(); as name) {
-          <span class="app-event">{{ name }}</span>
+          <span class="app-event-group">
+            <span class="app-event">{{ name }}</span>
+            @if (events.admin() && events.currentEvent()) {
+              <button type="button" class="icon-button app-event-edit" title="Edit event details" aria-label="Edit event details" (click)="openEventEdit()">
+                <app-icon name="edit" />
+              </button>
+            }
+          </span>
         }
       </h1>
       <div class="app-header-end">
@@ -97,6 +105,16 @@ import { PinPrompt } from './shared/pin-prompt';
         </button>
       }
     </dialog>
+
+    <dialog #eventDialog class="admin-dialog event-dialog" aria-label="Edit event details" (close)="editOpen.set(false)">
+      @if (editOpen() && events.currentEvent(); as event) {
+        <h2 class="event-dialog-title">Edit event details</h2>
+        <app-event-edit-form [event]="event" (saved)="onEventSaved()" (cancelled)="eventDialog.close()" />
+        <button type="button" class="icon-button admin-close" (click)="eventDialog.close()" aria-label="Close">
+          <app-icon name="close" />
+        </button>
+      }
+    </dialog>
   `,
   styleUrl: './app.css',
   host: {
@@ -114,7 +132,9 @@ export class App {
   private readonly document = inject(DOCUMENT);
   protected readonly version = readVersion(this.document);
   private readonly adminDialog = viewChild.required<ElementRef<HTMLDialogElement>>('adminDialog');
+  private readonly eventDialog = viewChild.required<ElementRef<HTMLDialogElement>>('eventDialog');
   protected readonly adminOpen = signal(false);
+  protected readonly editOpen = signal(false);
   protected readonly menuOpen = signal(false);
 
   protected readonly eventName = computed(() => {
@@ -123,12 +143,13 @@ export class App {
   });
   protected readonly showStatus = computed(() => this.events.currentEventId() !== null && this.store.status() === 'ready');
 
-  /** Admin wins; otherwise "guest" when the event in view is unlocked with its PIN. */
+  /** Admin wins; otherwise "guest" when the event in view is unlocked with its PIN (open events need none). */
   protected readonly access = computed<'admin' | 'guest' | null>(() => {
     if (this.events.admin()) {
       return 'admin';
     }
-    return this.events.currentEvent()?.unlocked ? 'guest' : null;
+    const event = this.events.currentEvent();
+    return event?.unlocked && !event.open ? 'guest' : null;
   });
 
   protected readonly adminUntilText = computed(() => {
@@ -198,6 +219,17 @@ export class App {
 
   protected onAdminUnlocked(): void {
     this.adminDialog().nativeElement.close();
+    this.refreshAccess();
+  }
+
+  protected openEventEdit(): void {
+    this.editOpen.set(true);
+    this.eventDialog().nativeElement.showModal?.();
+  }
+
+  protected onEventSaved(): void {
+    this.eventDialog().nativeElement.close?.();
+    this.editOpen.set(false);
     this.refreshAccess();
   }
 
