@@ -16,9 +16,12 @@ describe('GalleryPage', () => {
   let failNext = false;
   let locked = false;
   let unlock: ReturnType<typeof vi.fn>;
+  let deletePhoto: ReturnType<typeof vi.fn>;
+  let admin = false;
   const eventList = (): EventListResponse => ({
     activeEventId: 1,
-    admin: false,
+    admin,
+    adminExpiresAt: null,
     unassignedPhotoCount: 0,
     events: [{ id: 1, name: '', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: serverPhotos.length, firstPhotoAt: null, lastPhotoAt: null, unlocked: !locked }],
   });
@@ -28,6 +31,8 @@ describe('GalleryPage', () => {
     serverPhotos = [makePhoto('older.jpg', '2026-12-18T19:00:00Z'), makePhoto('newer.jpg', '2026-12-18T20:00:00Z')];
     failNext = false;
     locked = false;
+    admin = false;
+    deletePhoto = vi.fn().mockResolvedValue({ deletedPhotos: 1 });
     unlock = vi.fn(async (pin: string) => {
       if (pin !== '4321') {
         throw new EventApiError(403, 'wrong_pin', 'That PIN is not correct.');
@@ -56,7 +61,7 @@ describe('GalleryPage', () => {
             },
           },
         },
-        { provide: EventApi, useValue: { fetchEvents: async () => eventList(), unlock, locate: async () => null } },
+        { provide: EventApi, useValue: { fetchEvents: async () => eventList(), unlock, deletePhoto, locate: async () => null } },
         { provide: PHOTOZ_CONFIG, useValue: { ...DEFAULT_PHOTOZ_CONFIG, pollIntervalMs: 3000, deepLinkTimeoutMs: 30000 } },
       ],
     });
@@ -262,5 +267,67 @@ describe('GalleryPage', () => {
   it('explains when an event does not exist', async () => {
     const harness = await render('/events/7');
     expect(el(harness).textContent).toContain("This event doesn't exist");
+  });
+
+  it('hides collage originals in the grid and shows them under the collage in the viewer', async () => {
+    serverPhotos = [
+      makePhoto('shot1.jpg', '2026-12-18T20:00:00Z', 'r1', { collageId: 'strip.jpg' }),
+      makePhoto('shot2.jpg', '2026-12-18T20:00:05Z', 'r1', { collageId: 'strip.jpg' }),
+      makePhoto('strip.jpg', '2026-12-18T20:00:15Z', 'r1', { width: 600, height: 1800, originalIds: ['shot1.jpg', 'shot2.jpg'] }),
+      makePhoto('single.jpg', '2026-12-18T19:00:00Z'),
+    ];
+    const harness = await render('/events/1');
+    expect(Array.from(el(harness).querySelectorAll<HTMLElement>('.tile')).map((t) => t.dataset['id'])).toEqual(['strip.jpg', 'single.jpg']);
+
+    el(harness).querySelector<HTMLButtonElement>('[data-id="strip.jpg"] .tile-open')?.click();
+    await settle(harness);
+    const originals = el(harness).querySelectorAll<HTMLButtonElement>('dialog .originals .original-open');
+    expect(originals).toHaveLength(2);
+    expect(el(harness).querySelector('dialog .originals h2')?.textContent).toContain('Original photos (2)');
+
+    originals[1]?.click();
+    await settle(harness);
+    expect(TestBed.inject(Location).path()).toBe('/events/1?photo=shot2.jpg');
+    expect(viewerImage(harness)?.getAttribute('src')).toContain('shot2.jpg');
+    expect(el(harness).querySelector('dialog .bar-link')?.textContent).toContain('View collage');
+  });
+
+  it('unlocks with a PIN from the link and removes it from the address bar', async () => {
+    locked = true;
+    const harness = await render('/events/1?photo=newer.jpg&pin=4321');
+    await settle(harness);
+
+    expect(unlock).toHaveBeenCalledWith('4321', 1);
+    expect(TestBed.inject(Location).path()).toBe('/events/1?photo=newer.jpg');
+    expect(viewerImage(harness)?.getAttribute('src')).toContain('newer.jpg');
+  });
+
+  it('a wrong PIN in the link falls back to the PIN prompt', async () => {
+    locked = true;
+    const harness = await render('/events/1?pin=0000');
+    await settle(harness);
+    expect(TestBed.inject(Location).path()).toBe('/events/1');
+    expect(el(harness).querySelector('app-pin-prompt')).not.toBeNull();
+  });
+
+  it('lets admins delete the photo shown in the viewer', async () => {
+    admin = true;
+    const confirm = vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+    const harness = await render('/events/1?photo=newer.jpg');
+    await settle(harness);
+
+    el(harness).querySelector<HTMLButtonElement>('dialog .button.danger')?.click();
+    await settle(harness);
+
+    expect(confirm.mock.calls[0]?.[0]).toContain('Delete this photo?');
+    expect(deletePhoto).toHaveBeenCalledWith('newer.jpg');
+    expect(TestBed.inject(Location).path()).toBe('/events/1');
+    confirm.mockRestore();
+  });
+
+  it('does not offer delete to guests', async () => {
+    const harness = await render('/events/1?photo=newer.jpg');
+    expect(viewerImage(harness)).not.toBeNull();
+    expect(el(harness).querySelector('dialog .button.danger')).toBeNull();
   });
 });

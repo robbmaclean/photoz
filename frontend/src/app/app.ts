@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { RouterLink, RouterOutlet } from '@angular/router';
 import { EventApi } from './events/event-api';
 import { EventStore } from './events/event-store';
@@ -8,6 +8,12 @@ import { PHOTOZ_CONFIG } from './photoz.config';
 import { Icon } from './shared/icon';
 import { PinPrompt } from './shared/pin-prompt';
 
+/**
+ * Access levels shown in the header:
+ *   Guest — this browser unlocked the current event with its event PIN (never expires in practice).
+ *   Admin — the admin PIN was entered: everything is unlocked and editable for 12 h. Admin mode is a
+ *           layer on top of guest access: exiting it (or its timeout) returns to the guest unlocks.
+ */
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -20,35 +26,56 @@ import { PinPrompt } from './shared/pin-prompt';
           <span class="app-event">{{ name }}</span>
         }
       </h1>
-      @if (showStatus()) {
-        <span class="app-status" [attr.data-state]="store.connection()" role="status" [attr.title]="statusTitle()">
-          <span class="dot" aria-hidden="true"></span>
-          <span class="status-label">{{ statusLabel() }}</span>
-        </span>
-      }
+      <div class="app-header-end">
+        @if (showStatus()) {
+          <span class="app-status" [attr.data-state]="store.connection()" role="status" [attr.title]="statusTitle()">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="status-label">{{ statusLabel() }}</span>
+          </span>
+        }
+        @switch (access()) {
+          @case ('admin') {
+            <span class="access access-admin" title="Admin: you can edit and delete events and photos">
+              <app-icon name="shield" /> <span class="access-label">Admin</span>
+            </span>
+          }
+          @case ('guest') {
+            <span class="access access-guest" title="Guest: this event is unlocked with its PIN">
+              <app-icon name="key" /> <span class="access-label">Guest</span>
+            </span>
+          }
+        }
+      </div>
     </header>
+
+    @if (events.admin()) {
+      <div class="admin-banner" role="status">
+        <app-icon name="shield" />
+        <span class="admin-banner-text">
+          <strong>Admin mode</strong>
+          <span class="admin-banner-detail"> · editing and deleting are enabled{{ adminUntilText() }}</span>
+        </span>
+        <button type="button" class="admin-banner-exit" (click)="lockAdmin()">Exit admin mode</button>
+      </div>
+    }
+
     <main class="app-main">
       <router-outlet />
     </main>
+
     <footer class="app-footer">
       <a routerLink="/archive" class="footer-link"><app-icon name="archive" /> Photo archive</a>
-      <span aria-hidden="true">·</span>
-      @if (events.admin()) {
-        <button type="button" class="footer-link" (click)="lockAdmin()" title="Admin unlocked – click to lock">
-          <app-icon name="unlock" /> Admin
-        </button>
-      } @else {
-        <button type="button" class="footer-link" (click)="openAdmin()" aria-label="Admin sign-in">
-          <app-icon name="lock" />
-        </button>
+      @if (!events.admin()) {
+        <span aria-hidden="true">·</span>
+        <button type="button" class="footer-link" (click)="openAdmin()"><app-icon name="lock" /> Admin</button>
       }
       <span aria-hidden="true">·</span>
       <span>{{ appName }} {{ version }}</span>
     </footer>
 
-    <dialog #adminDialog class="admin-dialog" aria-label="Admin PIN" (close)="adminOpen.set(false)">
+    <dialog #adminDialog class="admin-dialog" aria-label="Admin sign-in" (close)="adminOpen.set(false)">
       @if (adminOpen()) {
-        <app-pin-prompt heading="Admin" hint="Enter the admin PIN." (unlocked)="onAdminUnlocked()" />
+        <app-pin-prompt heading="Admin sign-in" hint="Enter the admin PIN." (unlocked)="onAdminUnlocked()" />
         <button type="button" class="icon-button admin-close" (click)="adminDialog.close()" aria-label="Close">
           <app-icon name="close" />
         </button>
@@ -74,8 +101,25 @@ export class App {
   });
   protected readonly showStatus = computed(() => this.events.currentEventId() !== null && this.store.status() === 'ready');
 
+  /** Admin wins; otherwise "guest" when the event in view is unlocked with its PIN. */
+  protected readonly access = computed<'admin' | 'guest' | null>(() => {
+    if (this.events.admin()) {
+      return 'admin';
+    }
+    return this.events.currentEvent()?.unlocked ? 'guest' : null;
+  });
+
+  protected readonly adminUntilText = computed(() => {
+    const until = this.events.adminExpiresAt();
+    if (!until) {
+      return '';
+    }
+    const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(until));
+    return ` until ${time}`;
+  });
+
   protected readonly statusLabel = computed(() => {
-    const count = this.store.photos().length;
+    const count = this.store.photos().filter((photo) => !photo.collageId).length;
     switch (this.store.connection()) {
       case 'reconnecting':
         return 'Reconnecting…';
@@ -89,6 +133,18 @@ export class App {
     this.store.connection() === 'live' ? 'Live: new photos appear automatically' : this.statusLabel(),
   );
 
+  constructor() {
+    // When admin mode times out, fall back to guest access without a page reload.
+    effect((onCleanup) => {
+      const until = this.events.adminExpiresAt();
+      if (!until) {
+        return;
+      }
+      const timer = setTimeout(() => this.refreshAccess(), Math.max(0, Date.parse(until) - Date.now()) + 1000);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
+
   protected openAdmin(): void {
     this.adminOpen.set(true);
     this.adminDialog().nativeElement.showModal?.();
@@ -96,13 +152,16 @@ export class App {
 
   protected onAdminUnlocked(): void {
     this.adminDialog().nativeElement.close();
-    void this.events.load();
-    void this.store.refresh();
+    this.refreshAccess();
   }
 
   protected async lockAdmin(): Promise<void> {
     await this.api.lockAdmin().catch(() => undefined);
-    await this.events.load();
+    this.refreshAccess();
+  }
+
+  private refreshAccess(): void {
+    void this.events.load();
     void this.store.refresh();
   }
 }

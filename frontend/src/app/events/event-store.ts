@@ -18,6 +18,7 @@ export class EventStore {
   readonly events = computed<readonly PhotoEvent[]>(() => this.listSignal()?.events ?? []);
   readonly activeEventId = computed(() => this.listSignal()?.activeEventId ?? null);
   readonly admin = computed(() => this.listSignal()?.admin ?? false);
+  readonly adminExpiresAt = computed(() => this.listSignal()?.adminExpiresAt ?? null);
   readonly unassignedPhotoCount = computed(() => this.listSignal()?.unassignedPhotoCount ?? 0);
   readonly currentEvent = computed(() => {
     const id = this.currentEventId();

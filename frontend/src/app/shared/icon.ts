@@ -12,7 +12,9 @@ export type IconName =
   | 'unlock'
   | 'archive'
   | 'edit'
-  | 'trash';
+  | 'trash'
+  | 'shield'
+  | 'key';
 
 /** Small inline SVG icon set (no icon library). Decorative: label the parent control instead. */
 @Component({
@@ -38,6 +40,8 @@ export type IconName =
         @case ('archive') { <rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/> }
         @case ('edit') { <path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/> }
         @case ('trash') { <path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/> }
+        @case ('shield') { <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/> }
+        @case ('key') { <circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3"/><path d="m16 7 3 3"/><path d="m18 5 2 2"/> }
       }
     </svg>
   `,

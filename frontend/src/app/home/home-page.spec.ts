@@ -25,7 +25,7 @@ describe('HomePage', () => {
         {
           provide: EventApi,
           useValue: {
-            fetchEvents: async (): Promise<EventListResponse> => ({ activeEventId, admin: false, unassignedPhotoCount: 0, events: [] }),
+            fetchEvents: async (): Promise<EventListResponse> => ({ activeEventId, admin: false, adminExpiresAt: null, unassignedPhotoCount: 0, events: [] }),
             locate: async (photo: string) => {
               if (locateFails) {
                 throw new TypeError('offline');

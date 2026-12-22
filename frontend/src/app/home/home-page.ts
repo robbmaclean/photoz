@@ -12,6 +12,7 @@ type HomeState = 'loading' | 'waiting' | 'timeout' | 'empty' | 'error';
  *   /                 -> /events/{newest event}
  *   /?photo={file}    -> QR code link: waits until the photo is uploaded, then opens it in
  *                        /events/{its event}?photo={file} (which asks for the PIN if needed).
+ *   &pin={event PIN}  -> optional; passed on so guests are unlocked without typing it.
  */
 @Component({
   selector: 'app-home-page',
@@ -81,6 +82,8 @@ type HomeState = 'loading' | 'waiting' | 'timeout' | 'empty' | 'error';
 export class HomePage {
   /** Bound from the `?photo=` query parameter (QR codes: https://…/?photo={filename}). */
   readonly photo = input<string>();
+  /** `?pin=` from the QR link is passed on to the event page, which unlocks with it. */
+  readonly pin = input<string>();
 
   private readonly api = inject(EventApi);
   private readonly events = inject(EventStore);
@@ -110,7 +113,7 @@ export class HomePage {
               return;
             }
             if (eventId !== null) {
-              void this.router.navigate(['/events', eventId], { queryParams: { photo }, replaceUrl: true });
+              void this.router.navigate(['/events', eventId], { queryParams: { photo, pin: this.pin() || null }, replaceUrl: true });
             } else if (Date.now() >= giveUpAt) {
               this.state.set('timeout');
             } else {
@@ -127,7 +130,7 @@ export class HomePage {
             }
             const active = this.events.activeEventId();
             if (active !== null) {
-              void this.router.navigate(['/events', active], { replaceUrl: true });
+              void this.router.navigate(['/events', active], { queryParams: { pin: this.pin() || null }, replaceUrl: true });
               return;
             }
             this.state.set(this.events.error() ? 'error' : 'empty');

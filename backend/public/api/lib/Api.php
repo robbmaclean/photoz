@@ -41,12 +41,14 @@ final class Api
 
         $events = array_map(function (Event $event) use ($catalog, $session, $now, $admin): array {
             $photos = $catalog->photos($event->id);
+            // Count gallery items: a collage counts once, its originals are hidden behind it.
+            $originals = array_sum(array_map('count', CollageGrouper::group($photos, $this->config->collageWindowSeconds)));
             $item = [
                 'id' => $event->id,
                 'name' => $event->name,
                 'start' => self::iso($event->start),
                 'end' => self::iso($event->end),
-                'photoCount' => count($photos),
+                'photoCount' => count($photos) - $originals,
                 'firstPhotoAt' => $photos === [] ? null : self::iso($photos[array_key_last($photos)]->modifiedAt),
                 'lastPhotoAt' => $photos === [] ? null : self::iso($photos[0]->modifiedAt),
                 'unlocked' => $session->canView($event->id, $now),
@@ -61,6 +63,7 @@ final class Api
         return Response::json(200, [
             'activeEventId' => $catalog->activeEvent()?->id,
             'admin' => $admin,
+            'adminExpiresAt' => $admin ? self::iso($session->adminUntil) : null,
             'unassignedPhotoCount' => $admin ? count($catalog->unassigned) : 0,
             'events' => $events,
         ], ['Cache-Control' => 'no-store']);
@@ -87,7 +90,18 @@ final class Api
             return Response::error(401, 'locked', 'Enter the PIN to see these photos.');
         }
 
-        $payload = ['photos' => array_map(fn (Photo $p): array => $p->toApi($this->config), $catalog->photos($eventId))];
+        $photos = $catalog->photos($eventId);
+        $originalsByCollage = CollageGrouper::group($photos, $this->config->collageWindowSeconds);
+        $collageOf = [];
+        foreach ($originalsByCollage as $collage => $originals) {
+            foreach ($originals as $original) {
+                $collageOf[$original] = $collage;
+            }
+        }
+        $payload = ['photos' => array_map(
+            fn (Photo $p): array => $p->toApi($this->config, $originalsByCollage[$p->filename] ?? [], $collageOf[$p->filename] ?? null),
+            $photos,
+        )];
         $response = Response::json(200, $payload);
         $etag = '"' . substr(hash('sha256', $response->body), 0, 32) . '"';
         // Private: the listing depends on the visitor's PIN unlock. Revalidate on every poll.
@@ -183,8 +197,8 @@ final class Api
             if ($event === null || $event->pin === '' || !hash_equals($event->pin, $pin)) {
                 return false;
             }
-            // "Sudo-like": the unlock lasts until the event ends, but at least eventSessionHours.
-            $unlocked = [$event->id, max($event->end, $now + $this->config->eventSessionHours * 3600)];
+            // Guest unlocks don't expire in practice (eventSessionDays, default 400 = browser cookie limit).
+            $unlocked = [$event->id, $now + $this->config->eventSessionDays * 86400];
 
             return true;
         });
@@ -242,13 +256,7 @@ final class Api
             } catch (MediaUnavailableException) {
                 return Response::error(503, 'media_unavailable', 'The photo gallery is temporarily unavailable.');
             }
-            $mediaDir = realpath($this->config->mediaDir);
-            $deleted = $this->events->delete($id, $photos, static function (Photo $photo) use ($mediaDir): void {
-                // Only ever delete a validated photo file directly inside mediaDir.
-                if ($mediaDir !== false && dirname($photo->path) === $mediaDir && is_file($photo->path) && !is_link($photo->path)) {
-                    @unlink($photo->path);
-                }
-            });
+            $deleted = $this->events->delete($id, $photos, $this->fileDeleter());
 
             return $deleted === null
                 ? Response::error(404, 'event_not_found', 'This event does not exist.')
@@ -264,11 +272,61 @@ final class Api
         if ($name === null || mb_strlen($name) > 80 || $start === null || $end === null || $end <= $start) {
             return Response::error(400, 'invalid_request', 'Name must be at most 80 characters and the end must be after the start.');
         }
-        $event = $this->events->update($id, $name, $start, $end);
+        $pin = $data['pin'] ?? null;
+        if ($pin !== null && (!is_string($pin) || !preg_match('/^\d{4,12}$/', $pin) || $pin === $this->config->adminPin)) {
+            return Response::error(400, 'invalid_request', 'The event PIN must be 4 to 12 digits and differ from the admin PIN.');
+        }
+        $event = $this->events->update($id, $name, $start, $end, $pin);
 
         return $event === null
             ? Response::error(404, 'event_not_found', 'This event does not exist.')
             : Response::json(200, ['id' => $event->id], ['Cache-Control' => 'no-store']);
+    }
+
+    /**
+     * POST api/photo.php {"photo": "<filename>", "action": "delete"} — admin only.
+     * Deletes one photo; deleting a collage also deletes its original photos.
+     */
+    public function changePhoto(Request $request): Response
+    {
+        if ($error = $this->requireMethod($request, ['POST'])) {
+            return $error;
+        }
+        if (!$this->sessionFor($request)->isAdmin($request->time())) {
+            return Response::error(403, 'forbidden', 'Enter the admin PIN to delete photos.');
+        }
+        $data = $request->json();
+        $filename = $data['photo'] ?? null;
+        if ($data === null || ($data['action'] ?? null) !== 'delete' || !$this->library->isSafeFilename($filename)) {
+            return Response::error(400, 'invalid_request', 'Expected {"photo": "<filename>", "action": "delete"}.');
+        }
+        $catalog = $this->catalog();
+        if ($catalog instanceof Response) {
+            return $catalog;
+        }
+        $eventId = $catalog->eventIdForPhoto($filename);
+        if ($eventId === null) {
+            return Response::error(404, 'photo_not_found', 'The photo was not found.');
+        }
+        $eventPhotos = $catalog->photos($eventId);
+        $names = [$filename, ...(CollageGrouper::group($eventPhotos, $this->config->collageWindowSeconds)[$filename] ?? [])];
+        $targets = array_values(array_filter($eventPhotos, static fn (Photo $p): bool => in_array($p->filename, $names, true)));
+
+        $deleted = $this->events->deletePhotos($targets, $this->fileDeleter());
+
+        return Response::json(200, ['deletedPhotos' => $deleted], ['Cache-Control' => 'no-store']);
+    }
+
+    /** @return \Closure(Photo): void deletes a validated photo file directly inside mediaDir only */
+    private function fileDeleter(): \Closure
+    {
+        $mediaDir = realpath($this->config->mediaDir);
+
+        return static function (Photo $photo) use ($mediaDir): void {
+            if ($mediaDir !== false && dirname($photo->path) === $mediaDir && is_file($photo->path) && !is_link($photo->path)) {
+                @unlink($photo->path);
+            }
+        };
     }
 
     /** GET api/image.php?photo={filename}&v={revision} — the original image, for viewing. */

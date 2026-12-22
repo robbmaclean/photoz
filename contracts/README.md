@@ -9,8 +9,9 @@ Language-independent source of truth for the JSON API (JSON Schema 2020-12).
 | `GET api/locate.php?photo={filename}` | `200 {"eventId": n}`; `404` while the photo is not uploaded/ready | — |
 | `GET api/session.php` | `200` what this browser has unlocked | [session.schema.json](session.schema.json) |
 | `POST api/session.php` `{"pin", "eventId"}` / `{"action": "lock"}` | `200` + `Set-Cookie: photoz_session=…` (HttpOnly, SameSite=Strict). `403 wrong_pin`, `429 too_many_attempts` | [session.schema.json](session.schema.json) |
-| `POST api/event.php` `{"id", "action": "update", "name", "start", "end"}` | `200 {"id"}` (admin only, else `403 forbidden`) | — |
+| `POST api/event.php` `{"id", "action": "update", "name", "start", "end", "pin"?}` | `200 {"id"}` (admin only, else `403 forbidden`) | — |
 | `POST api/event.php` `{"id", "action": "delete"}` | `200 {"deletedPhotos": n}` (admin only) — deletes the photo files | — |
+| `POST api/photo.php` `{"photo", "action": "delete"}` | `200 {"deletedPhotos": n}` (admin only) — deletes one photo, or a collage with its originals | — |
 | `GET api/image.php?photo={filename}&v={revision}` | `200` original image (needs the photo's event unlocked, else `401`) | binary |
 | `GET api/download.php?photo={filename}&v={revision}` | `200` original image, `Content-Disposition: attachment` (same access rule) | binary |
 | `GET api/thumbnail.php?photo={filename}&v={revision}` | `200` JPEG thumbnail (same access rule) | binary |

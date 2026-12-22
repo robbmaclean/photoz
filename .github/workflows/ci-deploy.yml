@@ -67,7 +67,7 @@ jobs:
 
       - name: Smoke test the build on Apache + PHP 8.4
         run: |
-          cp samples/* photobooth/media/processed_full/
+          docker compose run --rm samples
           docker compose --profile preview up -d preview
           sleep 5
           docker compose run --rm smoke

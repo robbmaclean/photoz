@@ -67,18 +67,38 @@ final class EventStore
         return null;
     }
 
-    public function update(int $id, string $name, int $start, int $end): ?Event
+    public function update(int $id, string $name, int $start, int $end, ?string $pin = null): ?Event
     {
-        return $this->file->update(function (array $data) use ($id, $name, $start, $end): array {
+        return $this->file->update(function (array $data) use ($id, $name, $start, $end, $pin): array {
             $updated = null;
             foreach ($data['events'] ?? [] as $i => $raw) {
                 if ((int) $raw['id'] === $id) {
-                    $updated = new Event($id, $name, $start, $end, (string) ($raw['pin'] ?? $this->randomPin()));
+                    $updated = new Event($id, $name, $start, $end, $pin ?? (string) ($raw['pin'] ?? $this->randomPin()));
                     $data['events'][$i] = $updated->toArray();
                 }
             }
 
             return [$data, $updated];
+        });
+    }
+
+    /**
+     * Deletes individual photos (e.g. one photo, or a collage with its originals) and remembers
+     * their filenames so copies re-uploaded by sync stay hidden.
+     *
+     * @param list<Photo> $photos
+     * @param callable(Photo): void $deleteFile
+     */
+    public function deletePhotos(array $photos, callable $deleteFile): int
+    {
+        return $this->file->update(function (array $data) use ($photos, $deleteFile): array {
+            $now = time();
+            foreach ($photos as $photo) {
+                $data['deleted'][$photo->filename] = $now;
+                $deleteFile($photo);
+            }
+
+            return [$data, count($photos)];
         });
     }
 
@@ -213,6 +233,10 @@ final class EventStore
 
     private function randomPin(): string
     {
+        $fixed = $this->config->newEventPin;
+        if (preg_match('/^\d{4,12}$/', $fixed) && $fixed !== $this->config->adminPin) {
+            return $fixed;
+        }
         $digits = $this->config->eventPinDigits;
         do {
             $pin = str_pad((string) random_int(0, 10 ** $digits - 1), $digits, '0', STR_PAD_LEFT);

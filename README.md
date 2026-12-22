@@ -40,16 +40,20 @@ See [Production build & deployment](#production-build--deployment) for details.
 
 | What | How |
 | --- | --- |
-| Event | One photo-booth "burst". A photo taken after the newest event's **end** starts a new event: start = that photo, end = **6:00 AM Pacific the next morning**, empty name, random 4-digit PIN, next id. |
+| Event | One photo-booth "burst". A photo taken after the newest event's **end** starts a new event: start = that photo, end = **6:00 AM Pacific the next morning**, empty name, random 4-digit PIN (or `newEventPin`), next id. |
 | Previous event | Shrinks automatically to end at its last photo when a new event starts. |
 | Default page | `/` → the newest event (`/events/{id}`). Header shows the name, or the season fallback e.g. `Fall 2026`. |
-| QR link | `/?photo={filename}` → waits for the upload → opens it in its event (PIN prompt if needed). |
+| QR link | `/?photo={filename}` → waits for the upload → opens it in its event. Add `&pin={event PIN}` so guests never type the PIN (it's removed from the address bar after use). |
+| Collages | A photo whose size differs from the event's usual size, uploaded ≤ 30 s after same-size shots, is a collage: the gallery shows only the collage; its viewer shows the collage with its **original photos** below. Works for any layout/number of shots. |
 | Archive | Footer **Photo archive** → events by year: `12/12/2026+ Name (n photos)`; `+` = went past midnight; hover = start/end/duration. |
-| Event PIN | Unlocks one event in that browser until the event ends (at least 12 h). Give it to your guests. |
-| Admin PIN | Default **`1234`** — works locally, but on the server only for the first 24 h: set your own! Unlocks everything for 12 h, shows each event's PIN in the archive, and enables ✏️ edit (name/start/end) and 🗑️ delete. Footer 🔒 to sign in, **Admin** to sign out. |
+| Access chip | Header shows **Guest** (event unlocked with its PIN) or **Admin** (admin PIN). |
+| Event PIN | Unlocks one event in that browser for good (400 days, the browser maximum). Give it to your guests or put it in the QR link. |
+| Admin PIN | Default **`1234`** — works locally, but on the server only for the first 24 h: set your own! Footer **🔒 Admin** to sign in. Unlocks everything, shows each event's PIN, enables ✏️ edit (name/start/end/PIN), 🗑️ delete event, and **Delete** in the photo viewer. A banner shows admin mode with **Exit admin mode**; it also ends after 12 h. Either way you drop back to your guest access. |
 | Change admin PIN | On the server, create `api/config.local.php`: `<?php return ['adminPin' => '4826'];` |
-| Delete event | Deletes the event **and its photo files** from the server. Re-uploads of those files by Photobooth-App's sync stay hidden. Cannot be undone. |
+| Known PIN for new events | Add `'newEventPin' => '2468'` to `config.local.php` so the QR link's `&pin=` works from the first photo. |
+| Delete event / photo | Deletes the files from the server (a collage takes its originals with it). Re-uploads by Photobooth-App's sync stay hidden. Cannot be undone. |
 | Event data | `/home/photozrm/photoz-data/` (outside the web root). Back it up if you care about names/PINs; deleting it re-creates events from the photos with new PINs. |
+| Dev sample events | `docker compose run --rm samples` — 3 events + a stray photo (which becomes its own event), photo strips/grids with their originals; resets local event data. |
 
 ### Versioning cheatsheet
 
@@ -153,8 +157,7 @@ photoz/
 │   └── Dockerfile             PHP 8.4 + Apache (dev, preview and test runner)
 ├── contracts/                 JSON Schemas for the API (single source of truth) + example
 ├── photobooth/media/processed_full/   local development photos (git-ignored)
-├── samples/                   non-personal sample images for local testing
-├── tools/                     build-deploy.sh, smoke-test.sh, make-sample-photos.php
+├── tools/                     build-deploy.sh, smoke-test.sh, make-sample-photos.php (dev sample events)
 ├── dist/deploy/               generated deployment artifact (git-ignored)
 ├── docker-compose.yml
 └── .env.example               optional host port overrides
@@ -178,23 +181,30 @@ Then open **http://localhost:4200/**. The first start runs `npm ci` inside a Doc
 
 - Frontend edits hot-reload; PHP edits apply on the next request.
 - Stop with `Ctrl+C` (or `docker compose down`). Ports can be changed by copying `.env.example` to `.env`.
-- Event data lives in the `backend_data` Docker volume; `docker compose down -v` resets it (new events/PINs).
-- Unlock everything locally with the default admin PIN **1234** (footer 🔒).
+- Event data lives in the `backend_data` Docker volume; `docker compose run --rm samples` resets it.
+- Unlock everything locally with the default admin PIN **1234** (footer 🔒 Admin).
 
 ### Adding local test photos
 
-Copy JPEG/PNG files into `photobooth/media/processed_full/`. Non-personal samples are provided:
+Generate non-personal sample events (timestamps relative to today):
 
 ```sh
-# Windows PowerShell
-Copy-Item samples\* photobooth\media\processed_full\
-# macOS / Linux
-cp samples/* photobooth/media/processed_full/
+docker compose run --rm samples
 ```
 
-They appear in the open gallery within a few seconds (2 s settle period + 3 s poll). Copies keep the sample's
-old timestamp (Jan 2026), so they join that event; to simulate a **new event**, give the file a current
-timestamp, e.g. `(Get-Item photobooth\media\processed_full\new.jpg).LastWriteTime = Get-Date` or `touch new.jpg`.
+This replaces `photobooth/media/processed_full/sample-*` and resets local event data, giving:
+
+| Event | When | Contents |
+| --- | --- | --- |
+| 1 | ~60 days ago, evening | single shots + a 4-shot photo strip (4 originals, then the strip) |
+| 2 | 3 days later | one stray photo — it becomes its own event |
+| 3 | ~54 days ago, 9 PM–1 AM (`+`) | singles + two 4-shot strips, crosses midnight |
+| 4 | 2 days ago (current) | singles + a 2×2 grid collage + a 3-shot strip |
+
+Your own JPEG/PNG files can also be copied into `photobooth/media/processed_full/`; they appear within a few
+seconds (2 s settle period + 3 s poll). Copied files keep their original timestamp; to simulate a **new event**,
+give the file a current timestamp, e.g. `(Get-Item photobooth\media\processed_full\new.jpg).LastWriteTime = Get-Date`
+or `touch new.jpg`.
 
 ### Installing or updating frontend dependencies
 
@@ -234,21 +244,22 @@ docker compose --profile preview down
 
 ### Manual end-to-end checklist
 
-With `docker compose up --build` running and http://localhost:4200/ open:
+With `docker compose up --build` running, `docker compose run --rm samples` done and http://localhost:4200/ open:
 
 1. **PIN:** the newest event asks for a PIN. Enter the admin PIN `1234` (or open **Photo archive** as admin to
-   see the event's own PIN and try that in a private window).
-2. **Live update:** copy `samples/sample-01-collage.jpg` to `photobooth/media/processed_full/live-test.jpg` —
-   it appears at the top within ~5 s without refreshing.
-3. Click it → full-size viewer. Use **Download** (original file) and **Share** (native share sheet, or the link is
-   copied to the clipboard). Browser back closes the viewer.
-4. Open http://localhost:4200/?photo=live-test.jpg in a new tab → the viewer opens immediately.
-5. Delete `live-test.jpg` → it disappears from the gallery within a few seconds.
+   see the event's own PIN and try that in a private window, or append `?pin=<event PIN>` to the URL). The
+   header chip shows **Guest** or **Admin**; **Exit admin mode** in the banner drops back to guest access.
+2. **Collages:** the gallery shows each strip/grid once; open one → collage on top, its original photos below.
+3. **Live update:** copy any gallery JPEG to `photobooth/media/processed_full/live-test.jpg` with a current
+   timestamp — it appears within ~5 s without refreshing (in a new event if the newest event has ended).
+4. Click it → full-size viewer. Use **Download** (original file) and **Share** (native share sheet, or the link is
+   copied to the clipboard). Browser back closes the viewer. As admin, **Delete** removes it.
+5. Open http://localhost:4200/?photo=live-test.jpg in a new tab → the viewer opens immediately.
 6. **QR before upload / new event:** open http://localhost:4200/?photo=qr-test.jpg → "Your photo is being
    uploaded…". Then create `photobooth/media/processed_full/qr-test.jpg` with a *current* timestamp → a new event
    is created and the photo opens (after its PIN). The previous event now ends at its last photo (archive tooltip).
    (After 2 minutes without the file you get "Keep waiting" / "Browse the gallery".)
-7. **Archive (admin):** rename the event, edit its start/end, hover for the tooltip, delete it (its files are
+7. **Archive (admin):** rename the event, edit its start/end/PIN, hover for the tooltip, delete it (its files are
    removed; copying them back does not bring them back).
 8. **Incomplete upload:** a truncated image (e.g. the first half of a JPEG) never appears; once the rest of the
    file is written it shows up automatically.
@@ -268,7 +279,7 @@ This installs locked dependencies, builds Angular for production and assembles *
 dist/deploy/
 ├── index.html, main-<hash>.js, styles-<hash>.css, favicon.svg
 ├── .htaccess, robots.txt
-└── api/  events, photos, locate, session, event, image, download, thumbnail (.php), config.php, lib/
+└── api/  events, photos, locate, session, event, photo, image, download, thumbnail (.php), config.php, lib/
 ```
 
 It never contains `photobooth/` or test photos (the build fails if it would).
@@ -311,8 +322,8 @@ Resulting production layout:
    https://photoz.robbmaclean.com/api/events.php returns JSON.
 4. Open **Photo archive**, name the events if you like, and note each event's PIN for your guests.
 5. Open one photo with `https://photoz.robbmaclean.com/?photo=<an existing filename>`.
-6. In Photobooth-App set **Manual Public Link** to `https://photoz.robbmaclean.com/?photo={filename}`, take a
-   test photo and scan the QR code.
+6. In Photobooth-App set **Manual Public Link** to `https://photoz.robbmaclean.com/?photo={filename}` (optionally
+   `&pin=<event PIN>`, together with `newEventPin` in `config.local.php`), take a test photo and scan the QR code.
 
 ### Automated deployment (GitHub Actions)
 
@@ -372,7 +383,9 @@ editing deployed files, create `api/config.local.php` (not part of the artifact,
 | `dataDir` | `<site>/../photoz-data` | App-owned data (events, session key, PIN attempts); must be writable |
 | `timeZone` / `eventEndHour` | `America/Los_Angeles` / `6` | A new event ends at 6:00 the next morning in this zone (keep the frontend `timeZone` in sync) |
 | `eventPinDigits` | `4` | Length of generated event PINs (4–9) |
-| `adminSessionHours` / `eventSessionHours` | `12` / `12` | How long an unlock lasts (event unlocks last until the event ends, but at least this long) |
+| `newEventPin` | `''` (random) | Fixed PIN for new events, e.g. to put `&pin=` in the QR link before the event exists |
+| `adminSessionHours` / `eventSessionDays` | `12` / `400` | How long admin mode / a guest (event PIN) unlock lasts |
+| `collageWindowSeconds` | `30` | Max seconds between a collage and the original shots it was made from |
 | `pinAttemptsPerIp` / `pinAttemptWindowMinutes` | `8` / `15` | Wrong PINs allowed per IP address per window |
 | `pinAttemptsGlobal` / `pinGlobalLockoutMinutes` | `30` / `60` | Wrong PINs per hour site-wide before a lockout (doubles on repeats, max 24 h) |
 | `extensions` | `jpg, jpeg, png` | Publishable file types |
@@ -392,12 +405,14 @@ Development and production use identical relative URLs, so no environment-specif
 
 JSON Schemas in [contracts/](contracts/README.md) are the single source of truth:
 
-- `GET api/events.php` → events newest first + `activeEventId` + `admin` (PINs only for admins). Public.
-- `GET api/photos.php?event={id}` → `{ "photos": Photo[] }` newest first, with `ETag`; `304` when unchanged;
+- `GET api/events.php` → events newest first + `activeEventId` + `admin`/`adminExpiresAt` (PINs only for admins). Public.
+- `GET api/photos.php?event={id}` → `{ "photos": Photo[] }` newest first (collages list `originalIds`,
+  originals have `collageId`), with `ETag`; `304` when unchanged;
   `401 locked` without a PIN unlock.
 - `GET api/locate.php?photo={filename}` → `{ "eventId" }` (QR links), `404` while not uploaded.
 - `GET|POST api/session.php` → unlock with `{ "pin", "eventId" }`, or `{ "action": "lock" }` to end admin mode.
-- `POST api/event.php` (admin) → `{ "id", "action": "update", "name", "start", "end" }` or `{ "id", "action": "delete" }`.
+- `POST api/event.php` (admin) → `{ "id", "action": "update", "name", "start", "end", "pin"? }` or `{ "id", "action": "delete" }`.
+- `POST api/photo.php` (admin) → `{ "photo", "action": "delete" }` (a collage also deletes its originals).
 - `GET api/image.php|download.php|thumbnail.php?photo={filename}&v={revision}` → original / attachment /
   JPEG thumbnail, each only after a PIN unlock for the photo's event.
 - Errors → `{ "error": { "code", "message" } }`.
@@ -436,11 +451,14 @@ Photobooth-App created the image), with the filename as a tiebreaker.
   PIN (`1234`) is refused on the server 24 h after installation and the deploy workflow warns while it still works.
 - Event names, dates and photo counts (`api/events.php`, the archive) are visible without a PIN; event PINs
   are only shown to admins.
+- A guest unlock lasts 400 days in that browser; admin mode lasts 12 h (or until **Exit admin mode**) and then
+  falls back to the browser's guest unlocks. A PIN in a link (`?pin=`) is removed from the address bar after use,
+  but anyone who can read the QR code/link can use it — treat it like the event PIN itself.
 - Filenames are identifiers: strict allow-list pattern, no paths, no `..`, no symlinks, approved extensions only,
   resolved path must stay inside the media folder.
 - Nothing inside `photobooth/` can execute (`SetHandler default-handler` + sandboxing CSP).
-- Photoz only reads uploaded files, **except** the admin "delete event" action, which deletes that event's photo
-  files (validated names directly inside `processed_full/` only). Caches and data live outside `photobooth/`.
+- Photoz only reads uploaded files, **except** the admin "delete event" / "delete photo" actions, which delete
+  those photo files (validated names directly inside `processed_full/` only). Caches and data live outside `photobooth/`.
 - No stack traces, absolute paths or configuration are exposed; errors are generic JSON.
 - Downloads use `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
 - HTTPS redirect, `noindex` headers, no analytics, tracking or third-party scripts.
@@ -478,6 +496,8 @@ Photobooth-App created the image), with the filename as a tiebreaker.
 - Swipe left/right switches photos in the viewer; pinch-zoom uses the browser's native page zoom.
 - One QR code = one photo. Events group photos by time ("bursts"), not by booth session.
 - Event dates are shown in the booth's time zone (`America/Los_Angeles`), regardless of the visitor's location.
+- Collage detection relies on size: a collage with exactly the same pixel size as the camera shots is shown as an
+  ordinary photo, and shots taken > `collageWindowSeconds` before it are not treated as its originals.
 - Every image request goes through PHP (needed for PIN protection) — fine at photo-booth scale, but slower than
   Apache serving static files.
 - Deleting an event also deletes its files from the server; if Photobooth-App re-syncs them they stay hidden,

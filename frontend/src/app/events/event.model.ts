@@ -21,6 +21,8 @@ export interface PhotoEvent {
 export interface EventListResponse {
   activeEventId: number | null;
   admin: boolean;
+  /** When admin mode ends (the browser then falls back to its guest unlocks); null when not admin. */
+  adminExpiresAt: string | null;
   unassignedPhotoCount: number;
   events: PhotoEvent[];
 }

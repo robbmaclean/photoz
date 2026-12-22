@@ -1,4 +1,65 @@
-import { readVersion } from './app';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { App, readVersion } from './app';
+import { routes } from './app.routes';
+import { EventApi } from './events/event-api';
+import { EventListResponse } from './events/event.model';
+import { EventStore } from './events/event-store';
+import { PhotoApi } from './photos/photo-api';
+
+describe('App shell access indicator', () => {
+  let admin: boolean;
+  const list = (): EventListResponse => ({
+    activeEventId: 1,
+    admin,
+    adminExpiresAt: admin ? '2099-01-01T00:00:00Z' : null,
+    unassignedPhotoCount: 0,
+    events: [{ id: 1, name: 'Party', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: 1, firstPhotoAt: null, lastPhotoAt: null, unlocked: true }],
+  });
+  let lockAdmin: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    admin = true;
+    lockAdmin = vi.fn(async () => {
+      admin = false;
+      return { admin: false, unlockedEventIds: [1] };
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(routes),
+        { provide: EventApi, useValue: { fetchEvents: async () => list(), lockAdmin } },
+        { provide: PhotoApi, useValue: { fetchPhotos: async () => [] } },
+      ],
+    });
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(App);
+    const events = TestBed.inject(EventStore);
+    events.currentEventId.set(1);
+    await events.load();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('shows the admin chip and banner, and exiting admin mode falls back to guest', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.access-admin')?.textContent).toContain('Admin');
+    expect(el.querySelector('.admin-banner')?.textContent).toContain('Admin mode');
+    expect(el.querySelector('footer')?.textContent).not.toContain('Admin');
+
+    el.querySelector<HTMLButtonElement>('.admin-banner-exit')?.click();
+    await vi.waitFor(() => expect(lockAdmin).toHaveBeenCalled());
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.querySelector('.admin-banner')).toBeNull();
+    expect(el.querySelector('.access-guest')?.textContent).toContain('Guest');
+    expect(el.querySelector('footer')?.textContent).toContain('Admin');
+  });
+});
 
 describe('readVersion', () => {
   const docWith = (content: string | null) => {

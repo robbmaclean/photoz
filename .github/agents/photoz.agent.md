@@ -35,7 +35,7 @@ continue development (features, fixes, maintenance) without regressing anything 
   `production` environment secrets (`SFTP_HOST`, `SFTP_USERNAME`, `SFTP_KNOWN_HOSTS`, `SFTP_PASSWORD` or
   `SFTP_PRIVATE_KEY`). Manual FileZilla upload of `dist/deploy/` is the fallback. The deploy must never delete
   remote files (no `--delete`) and must never touch `photobooth/`.
-- Never use real personal photos in tests or upload them anywhere; use `samples/` or generated images.
+- Never use real personal photos in tests or upload them anywhere; use generated images (`docker compose run --rm samples`).
 
 ## Hard constraints (from the requirements, plus owner decisions since)
 
@@ -50,7 +50,10 @@ continue development (features, fixes, maintenance) without regressing anything 
   admin "delete event" action (see Events), which unlinks that event's validated files.
 - **Requirement changes since docs/requirements.md** (owner decisions, they override the doc):
   events + archive, PIN protection (event PINs + admin PIN — "light security, PIN not password"), admin
-  edit/delete of events, deleting photo files on event delete, version in the footer, GitHub Actions deploy.
+  edit/delete of events, deleting photo files on event delete, version in the footer, GitHub Actions deploy,
+  guest unlocks that don't expire + admin mode as a 12 h layer with a visible Guest/Admin indicator and banner,
+  `?pin=` in links, editable event PINs, collage grouping (originals hidden behind collages), admin delete of
+  single photos/collages from the viewer, generated dev sample events.
 - **Security:** treat `?photo=` filenames as identifiers, not paths; prevent traversal and symlink escape; photos
   are only reachable through the API after a PIN unlock (`photobooth/` is always 404); no stack traces, absolute
   paths or config exposure; nothing executable in the media directory; noindex everywhere; no analytics/tracking.
@@ -89,19 +92,33 @@ continue development (features, fixes, maintenance) without regressing anything 
     newest response wins), `event-format.ts` (all dates in the booth time zone via `Intl`: `eventTitle` = name or
     astronomical season + year, `eventDate` MM/DD/YYYY, `crossesMidnight` (from first/last photo) for the `+`
     marker, tooltip, durations, `groupByYear`, `toZonedInput`/`fromZonedInput` for `datetime-local` editing).
-  - `gallery/gallery-page.*` — route input `id`; starts the store for that event, sets the page title and
-    `currentEventId`; shows `shared/pin-prompt` when locked, "doesn't exist" when not-found. Justified-row grid
-    (CSS `--ar` flex sizing, no cropping), incremental rendering, Safari scroll-anchor fallback, in-event deep-link
-    waiting state machine (timeout effect depends only on a boolean computed).
+  - `gallery/gallery-page.*` — route inputs `id`, `photo`, `pin`. With `?pin=` it first calls `unlock(pin, id)`
+    (errors ignored → PIN prompt), strips `pin` from the URL (`replaceUrl`), then starts the store. Sets the page
+    title and `currentEventId`; shows `shared/pin-prompt` when locked, "doesn't exist" when not-found. The grid
+    shows `galleryPhotos` = photos **without `collageId`** (originals hidden); prev/next use that list. Viewer gets
+    `originals` (for a collage), `collage` (for an original) and `canDelete` (= admin); `openPhoto` pushes history
+    (collage ⇄ original), `deletePhoto` confirms, calls `api/photo.php`, closes the viewer and refreshes.
+    Justified-row grid (CSS `--ar` flex sizing, no cropping), incremental rendering, Safari scroll-anchor fallback,
+    in-event deep-link waiting state machine (timeout effect depends only on a boolean computed).
   - `archive/archive-page.*` — events grouped by year (`12/12/2026+ Title (n photos)`, `Current` badge, lock icon
     when not unlocked, native `title` tooltip with start/end/duration). Admin: PIN shown, inline edit form
-    (name, start, end in booth time), delete with `confirm()`.
+    (name, start, end in booth time, PIN 4–12 digits), delete with `confirm()`.
   - `shared/pin-prompt.ts` — digits-only PIN form (`eventId` null = admin only); `shared/icon.ts` inline SVGs.
-  - `app.ts` — header (Photoz + event title, live status only on galleries), footer (Photo archive link, 🔒 admin
-    sign-in dialog / "Admin" sign-out, version). `viewer/` — `<dialog>` viewer, Download, Share.
+  - `app.ts` — header: Photoz + event title (vertically **centered**, `.app-title { align-items: center }`), live
+    status, **access chip** (`Admin` amber with shield / `Guest` grey with key, computed from `events.admin()` and
+    `currentEvent().unlocked`). **Admin banner** under the header while admin ("Admin mode · … until 7:07 AM" +
+    **Exit admin mode** → `session.php {action: lock}`); an effect reloads events/photos when `adminExpiresAt`
+    passes so the UI falls back to guest access. Footer: Photo archive, "🔒 Admin" sign-in (hidden while admin —
+    the old footer "Admin" button that silently signed out confused the owner), version.
+  - `viewer/` — `<dialog>` viewer, Download, Share, admin **Delete**; for a collage the stage scrolls
+    (`.with-originals`): collage sized to leave a peek, then an "Original photos (n)" grid (open + download);
+    for an original a "View collage" button in the bar.
   - **URL is the viewer state**: `/events/{id}?photo={id}` (bound with `withComponentInputBinding`). Opening from
     the gallery pushes history (close = `Location.back()`); stepping uses `replaceUrl`; closing a direct deep link
-    navigates without `photo` using `replaceUrl`. Share links / QR use `/?photo={filename}`.
+    navigates without `photo` using `replaceUrl`. Share links / QR use `/?photo={filename}[&pin=…]`; `home-page`
+    forwards `pin` to the event route.
+  - `photos/photo-list.ts` `mergePhotos` treats a photo as changed when `revision`, `collageId` or `originalIds`
+    differ (originals are uploaded before their collage, so `collageId` appears later without a new revision).
 - `backend/public/` mirrors the production web root (minus the Angular build):
   - `.htaccess` — HTTPS redirect for real domains, dotfile block, **everything under `photobooth/` → 404**,
     allow-list `api/(photos|events|locate|session|event|image|download|thumbnail).php`, rest of `api/` → 404, SPA
@@ -110,7 +127,7 @@ continue development (features, fixes, maintenance) without regressing anything 
   - `api/config.php` (+ server-only `api/config.local.php`, never deployed, holds the real `adminPin`) —
     `mediaDir`, `apiUrl`, `cacheDir` (`<site>/../photoz-cache`), `dataDir` (`<site>/../photoz-data`), `adminPin`
     (default `1234` = `Config::DEFAULT_ADMIN_PIN`), `timeZone`, `eventEndHour` 6, `eventPinDigits` 4,
-    `adminSessionHours`/`eventSessionHours` 12, PIN throttling, upload/thumbnail settings.
+    `adminSessionHours` 12, `eventSessionDays` 400, `newEventPin`, `collageWindowSeconds` 30, PIN throttling, upload/thumbnail settings.
   - `api/lib/` (blocked by its own `.htaccess`): `PhotoLibrary` (discovery, filename allow-list regex, no `..`,
     no symlinks, realpath must stay in mediaDir; doesn't cache "invalid" for files changed < 60 s ago),
     `ImageValidator`, `MetadataCache`, `Thumbnailer`, `JsonFile` (locked read-modify-write of a JSON file, atomic
@@ -122,9 +139,10 @@ continue development (features, fixes, maintenance) without regressing anything 
   updating the schema, PHP (`Photo::toApi` / `Api`), TS models and examples; `ContractTest.php`,
   `photo.model.spec.ts` and `event.model.spec.ts` enforce it.
 - `tools/` — `build-deploy.sh` (assembles `dist/deploy/`, stamps the version, fails if `photobooth/` would be
-  included), `smoke-test.sh` (≈35 HTTP checks incl. PIN unlock with `ADMIN_PIN`, default 1234; uses PHP to parse
-  JSON), `make-sample-photos.php`.
-- `samples/` — non-personal generated sample images. `photobooth/` locally is git-ignored except placeholders.
+  included), `smoke-test.sh` (≈36 HTTP checks incl. PIN unlock with `ADMIN_PIN`, default 1234; uses PHP to parse
+  JSON), `make-sample-photos.php` (dev sample events, see Commands).
+- Sample photos are generated, not committed (Git doesn't keep mtimes, and events/collages depend on them).
+  `photobooth/` locally is git-ignored except placeholders.
 
 ### Events (photo bursts) — `EventStore`
 - Data: `dataDir/events.json` = `{"nextId", "events": [{id, name, start, end, pin}], "deleted": {"<filename>": ts}}`
@@ -133,18 +151,32 @@ continue development (features, fixes, maintenance) without regressing anything 
 - Rules (owner's spec): photos sorted oldest first; a photo belongs to the event whose `[start, end]` contains it
   (latest start wins). A photo **after the newest event's end** creates a new event: `start` = photo time,
   `end` = `eventEndHour`:00 on the **next calendar day** in `timeZone` (DST-safe), `name` = '' (UI falls back to
-  "Season Year"), random `eventPinDigits` PIN (never equal to the admin PIN), `id` = incrementing `nextId`.
-  At the same time the previous newest event's `end` **shrinks to its last photo**. Photos older than the newest
-  end but outside every range (only possible after manual edits) are "unassigned" (admin sees a count).
-- `update()` changes name/start/end (keeps the PIN). `delete()` unlinks the event's photo files (only validated
-  files directly inside realpath(mediaDir)), records their filenames in `deleted` (re-uploads by sync stay hidden
-  and never start events) and removes the event; ids are never reused.
+  "Season Year"), PIN = `newEventPin` if set (4–12 digits, ≠ admin PIN) else random `eventPinDigits`, `id` =
+  incrementing `nextId`. At the same time the previous newest event's `end` **shrinks to its last photo**. Photos
+  older than the newest end but outside every range (only after manual edits) are "unassigned" (admin sees a count).
+- `update()` changes name/start/end and optionally the PIN. `delete()` unlinks the event's photo files (only
+  validated files directly inside realpath(mediaDir), via `Api::fileDeleter()`), records their filenames in
+  `deleted` (re-uploads by sync stay hidden and never start events) and removes the event; ids are never reused.
+  `deletePhotos()` does the same for individual photos (`api/photo.php`, admin; a collage takes its originals).
 - Image/download/thumbnail access uses the read-only `eventForPhoto()` (no reconcile) for speed.
+- `events.php` `photoCount` = gallery items (collages count once, originals not counted).
+
+### Collages — `CollageGrouper` (generic, owner's rule)
+- Per event: the **standard size** is the most common `min×max` dimension pair (orientation-independent; ties →
+  larger area). A photo of another size is a **collage** if the standard-size photos *immediately* before it (in
+  time, no other size in between) were taken ≤ `collageWindowSeconds` (30) before it; those are its originals.
+  Works for any layout/shot count; a collage with the camera's exact size can't be detected.
+- `photos.php` adds `originalIds` (collage → originals, oldest first) and `collageId` (original → collage) to
+  every photo (contract fields, both always present).
 
 ### PINs, sessions and throttling
 - `api/session.php` POST `{pin, eventId}`: the admin PIN (accepted at any prompt, it unlocks everything) → admin
-  for `adminSessionHours`; an event PIN → that event until `max(event.end, now + eventSessionHours)`.
-  POST `{action: "lock"}` ends admin mode but keeps event unlocks. GET returns `{admin, unlockedEventIds}`.
+  for `adminSessionHours` (12); an event PIN → that event for `eventSessionDays` (400 = browser cookie limit,
+  i.e. guest access "never" expires). Admin is a layer on top: POST `{action: "lock"}` or the 12 h timeout ends
+  admin mode and the browser keeps its guest unlocks. `events.php` returns `adminExpiresAt`. GET returns
+  `{admin, unlockedEventIds}`.
+- `?pin=` in links: handled by the frontend (gallery unlocks, then strips it). The owner may put `&pin=` in the
+  Photobooth-App QR link, with `newEventPin` set so the PIN is known before the event exists.
 - Cookie `photoz_session` = base64url(JSON `{a: adminUntil, e: {id: until}}`) + "." + HMAC-SHA256; `HttpOnly;
   SameSite=Strict; Path=/`, `Secure` on HTTPS. POSTs require `Content-Type: application/json` (CSRF defence).
 - The public default admin PIN `1234` only works from private/loopback IPs (dev/preview) or during the first 24 h
@@ -212,7 +244,7 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
 | HTTP smoke test of preview | `docker compose run --rm smoke` |
 | Reset local event data (new events/PINs) | `docker compose down -v` (or `docker volume rm photoz_backend_data` / `photoz_preview_data`) |
 | Unlock locally | admin PIN `1234` (footer 🔒) — the default works from private IPs |
-| Regenerate sample photos | `docker compose run --rm --no-deps -v ./samples:/out -v ./tools:/srv/tools:ro backend php /srv/tools/make-sample-photos.php /out` |
+| Dev sample events (3 events + stray photo, strips/grids with originals; resets local event data) | `docker compose run --rm samples` |
 
 ## Definition of done for any change
 
@@ -239,8 +271,9 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
   write once; `PhotoLibrary` doesn't cache "incomplete" for recently changed files.
 - **Browser automation tabs are often "hidden"** (`document.hidden === true`): polling pauses there by design.
   The store still performs the first load and the post-unlock load, but background polls won't run.
-- Copying a sample photo keeps its old mtime (Jan 2026), so it joins that event; set a current timestamp to
-  simulate a new burst/event.
+- Copied photos keep their old mtime, so they join an old event; set a current timestamp to simulate a new event.
+- **Owner confusion to avoid:** never make a button that looks like navigation silently sign the user out (the old
+  footer "Admin" did that and looked like data loss). Sign-out lives in the admin banner, clearly labelled.
 - The smoke test needs at least one event with photos; it unlocks with `ADMIN_PIN` (default 1234 — fine because
   the preview is reached from a private Docker IP).
 - If Docker commands fail with `dockerDesktopLinuxEngine` pipe errors, Docker Desktop stopped: start

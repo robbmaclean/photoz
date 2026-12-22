@@ -47,10 +47,19 @@ $config = [
     'eventEndHour' => 6,
     'eventPinDigits' => 4,
 
-    // How long a PIN unlock lasts: admin unlocks last adminSessionHours; event unlocks last
-    // until the event ends, but at least eventSessionHours.
+    // PIN for new events. Empty = a random eventPinDigits PIN per event. Setting a fixed PIN lets
+    // you print it (or put it in the QR link as &pin=...) before the event starts; you can still
+    // change each event's PIN in the archive.
+    'newEventPin' => '',
+
+    // Admin unlocks last adminSessionHours. Event (guest) unlocks last eventSessionDays
+    // (400 days is the longest browsers keep a cookie).
     'adminSessionHours' => 12,
-    'eventSessionHours' => 12,
+    'eventSessionDays' => 400,
+
+    // A photo whose size differs from the event's usual size is a collage when standard-size photos
+    // were taken at most this many seconds before it; those are shown as its originals.
+    'collageWindowSeconds' => 30,
 
     // Wrong-PIN throttling: per IP within pinAttemptWindowMinutes, and site-wide per hour.
     // Reaching the site-wide limit locks PIN entry for pinGlobalLockoutMinutes, doubling on repeats.

@@ -3,59 +3,138 @@
 declare(strict_types=1);
 
 /*
- * Generates non-personal sample photos for local development.
- * Usage (from the repository root):
- *   docker compose run --rm --no-deps -v ./samples:/out backend php /srv/tools/make-sample-photos.php /out
+ * Generates non-personal sample photos for local development, with timestamps relative to today,
+ * shaped like Photobooth-App uploads: single full-size shots (1800x1200) and collages that are
+ * uploaded right after the shots they were made from.
+ *
+ *   docker compose run --rm samples
+ *
+ * Creates (times in America/Los_Angeles):
+ *   Event 1  ~60 days ago, evening  — singles + a 4-shot photo strip
+ *   (stray)  3 days later, afternoon — one random photo (becomes its own event)
+ *   Event 2  ~54 days ago, 9 PM–1 AM — singles + two 4-shot strips, crosses midnight
+ *   Event 3  2 days ago, evening     — singles + a 2x2 grid collage + a 3-shot strip
+ *
+ * Usage: php make-sample-photos.php <photo dir> [<data dir to reset>]
+ * Only files named sample-* are replaced; with a data dir, events.json and pin-attempts.json are
+ * removed so events are rebuilt from these photos (the session key is kept).
  */
 
-$out = rtrim($argv[1] ?? '/out', '/');
-if (!is_dir($out)) {
-    mkdir($out, 0777, true);
+$out = rtrim($argv[1] ?? '/photos', '/');
+$dataDir = isset($argv[2]) ? rtrim($argv[2], '/') : null;
+if (!is_dir($out) && !mkdir($out, 0777, true)) {
+    fwrite(STDERR, "Cannot create {$out}\n");
+    exit(1);
+}
+foreach (glob("{$out}/sample-*") ?: [] as $old) {
+    unlink($old);
+}
+if ($dataDir !== null) {
+    foreach (['events.json', 'pin-attempts.json'] as $file) {
+        @unlink("{$dataDir}/{$file}");
+    }
 }
 
-$samples = [
-    ['sample-01-collage.jpg', 1800, 1200, [[255, 154, 139], [255, 106, 136]]],
-    ['sample-02-portrait.jpg', 1000, 1500, [[132, 250, 176], [143, 211, 244]]],
-    ['sample-03-strip.jpg', 600, 1800, [[161, 140, 209], [251, 194, 235]]],
-    ['sample-04-landscape.png', 1500, 1000, [[246, 211, 101], [253, 160, 133]]],
-    ['sample-05-square.jpg', 1200, 1200, [[102, 126, 234], [118, 75, 162]]],
+$zone = new DateTimeZone('America/Los_Angeles');
+$today = new DateTimeImmutable('today', $zone);
+$at = static fn (int $daysAgo, string $time): int => $today->modify("-{$daysAgo} days {$time}")->getTimestamp();
+
+$palette = [
+    [[255, 154, 139], [255, 106, 136]], [[132, 250, 176], [143, 211, 244]], [[161, 140, 209], [251, 194, 235]],
+    [[246, 211, 101], [253, 160, 133]], [[102, 126, 234], [118, 75, 162]], [[67, 233, 123], [56, 249, 215]],
+    [[250, 112, 154], [254, 225, 64]], [[48, 207, 208], [51, 8, 103]],
 ];
+$shotNumber = 0;
 
-foreach ($samples as $i => [$name, $width, $height, [$from, $to]]) {
-    $image = imagecreatetruecolor($width, $height);
-    for ($y = 0; $y < $height; $y++) {
-        $t = $y / max(1, $height - 1);
-        $color = imagecolorallocate(
-            $image,
-            (int) ($from[0] + ($to[0] - $from[0]) * $t),
-            (int) ($from[1] + ($to[1] - $from[1]) * $t),
-            (int) ($from[2] + ($to[2] - $from[2]) * $t),
-        );
-        imageline($image, 0, $y, $width, $y, $color);
+/** A single camera shot: gradient + smiley + label. */
+$shot = static function (string $label) use ($palette, &$shotNumber): GdImage {
+    [$from, $to] = $palette[$shotNumber++ % count($palette)];
+    $w = 1800;
+    $h = 1200;
+    $image = imagecreatetruecolor($w, $h);
+    for ($y = 0; $y < $h; $y += 2) {
+        $t = $y / ($h - 1);
+        $c = imagecolorallocate($image, (int) ($from[0] + ($to[0] - $from[0]) * $t), (int) ($from[1] + ($to[1] - $from[1]) * $t), (int) ($from[2] + ($to[2] - $from[2]) * $t));
+        imagefilledrectangle($image, 0, $y, $w, $y + 1, $c);
     }
+    $face = imagecolorallocatealpha($image, 255, 255, 255, 60);
+    $ink = imagecolorallocate($image, 40, 40, 50);
+    $cx = (int) ($w / 2 + (($shotNumber * 137) % 500) - 250);
+    $cy = (int) ($h / 2);
+    $r = 330;
+    imagefilledellipse($image, $cx, $cy, $r * 2, $r * 2, $face);
+    imagefilledellipse($image, $cx - 110, $cy - 80, 60, 60, $ink);
+    imagefilledellipse($image, $cx + 110, $cy - 80, 60, 60, $ink);
+    imagesetthickness($image, 10);
+    imagearc($image, $cx, $cy + 40, 360, 240, 20, 160, $ink);
+    imagestring($image, 5, 30, $h - 40, $label, imagecolorallocate($image, 255, 255, 255));
 
-    $white = imagecolorallocatealpha($image, 255, 255, 255, 60);
-    $isStrip = str_contains($name, 'strip');
-    $frames = $isStrip ? 3 : 1;
-    $frameHeight = (int) ($height / $frames);
-    for ($f = 0; $f < $frames; $f++) {
-        $cx = (int) ($width / 2);
-        $cy = (int) ($frameHeight * $f + $frameHeight / 2);
-        $r = (int) (min($width, $frameHeight) * 0.28);
-        imagefilledellipse($image, $cx, $cy, $r * 2, $r * 2, $white);
-        imagefilledrectangle($image, $cx - (int) ($r * 0.45), $cy - (int) ($r * 0.25), $cx - (int) ($r * 0.25), $cy - (int) ($r * 0.05), imagecolorallocate($image, 40, 40, 50));
-        imagefilledrectangle($image, $cx + (int) ($r * 0.25), $cy - (int) ($r * 0.25), $cx + (int) ($r * 0.45), $cy - (int) ($r * 0.05), imagecolorallocate($image, 40, 40, 50));
-        imagearc($image, $cx, $cy + (int) ($r * 0.1), (int) ($r * 1.1), (int) ($r * 0.8), 20, 160, imagecolorallocate($image, 40, 40, 50));
-        if ($isStrip && $f < $frames - 1) {
-            imagefilledrectangle($image, 0, $frameHeight * ($f + 1) - 6, $width, $frameHeight * ($f + 1) + 6, imagecolorallocate($image, 255, 255, 255));
-        }
-    }
-    $label = 'Photoz sample ' . ($i + 1);
-    imagestring($image, 5, 20, $height - 30, $label, imagecolorallocate($image, 255, 255, 255));
+    return $image;
+};
 
+$save = static function (GdImage $image, string $name, int $time) use ($out): void {
     $path = "{$out}/{$name}";
-    str_ends_with($name, '.png') ? imagepng($image, $path, 6) : imagejpeg($image, $path, 85);
-    // Spread timestamps so ordering is visible in the gallery.
-    touch($path, strtotime('2026-01-01 12:00:00') + $i * 600);
-    echo "created {$path}\n";
-}
+    str_ends_with($name, '.png') ? imagepng($image, $path, 6) : imagejpeg($image, $path, 80);
+    touch($path, $time);
+    echo '  ' . date('Y-m-d H:i:s', $time) . "  {$name} (" . imagesx($image) . 'x' . imagesy($image) . ")\n";
+};
+
+$name = static fn (int $time, string $suffix): string => 'sample-' . (new DateTimeImmutable('@' . $time))->setTimezone(new DateTimeZone('America/Los_Angeles'))->format('Ymd-His') . "-{$suffix}";
+
+$single = static function (int $time) use ($shot, $save, $name): GdImage {
+    $image = $shot('Photoz sample ' . date('M j H:i', $time));
+    $save($image, $name($time, 'shot.jpg'), $time);
+
+    return $image;
+};
+
+/**
+ * Uploads $count shots 5 s apart, then a collage 10 s after the last shot (like Photobooth-App).
+ * $layout: [columns, rows, cell width, cell height, padding]
+ */
+$collage = static function (int $start, int $count, array $layout, string $ext = 'jpg') use ($single, $save, $name): void {
+    $shots = [];
+    for ($i = 0; $i < $count; $i++) {
+        $shots[] = $single($start + $i * 5);
+    }
+    [$cols, $rows, $cellW, $cellH, $pad] = $layout;
+    $canvas = imagecreatetruecolor($cols * $cellW + ($cols + 1) * $pad, $rows * $cellH + ($rows + 1) * $pad + 80);
+    imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
+    foreach ($shots as $i => $image) {
+        $x = $pad + ($i % $cols) * ($cellW + $pad);
+        $y = $pad + intdiv($i, $cols) * ($cellH + $pad);
+        imagecopyresampled($canvas, $image, $x, $y, 0, 0, $cellW, $cellH, imagesx($image), imagesy($image));
+    }
+    imagestring($canvas, 5, $pad, imagesy($canvas) - 50, 'Photoz sample collage', imagecolorallocate($canvas, 60, 60, 70));
+    $time = $start + ($count - 1) * 5 + 10;
+    $save($canvas, $name($time, "collage.{$ext}"), $time);
+};
+
+$strip = [1, 4, 540, 360, 30];      // classic 4-shot strip
+$strip3 = [1, 3, 540, 360, 30];     // 3-shot strip
+$grid = [2, 2, 840, 560, 40];       // 2x2 grid
+
+echo "Event 1 (60 days ago):\n";
+$single($at(60, '19:30'));
+$single($at(60, '19:42:10'));
+$collage($at(60, '20:15:00'), 4, $strip);
+$single($at(60, '21:10:30'));
+
+echo "Stray photo (57 days ago):\n";
+$single($at(57, '13:20'));
+
+echo "Event 2 (54 days ago, past midnight):\n";
+$single($at(54, '21:00'));
+$single($at(54, '21:20:45'));
+$collage($at(54, '23:40:00'), 4, $strip);
+$collage($at(53, '00:25:00'), 4, $strip);
+$single($at(53, '00:50:15'));
+
+echo "Event 3 (2 days ago):\n";
+$single($at(2, '18:00'));
+$collage($at(2, '18:30:00'), 4, $grid);
+$single($at(2, '19:05:20'));
+$collage($at(2, '19:45:00'), 3, $strip3, 'png');
+$single($at(2, '20:10'));
+
+echo "Done. Open http://localhost:4200/ (admin PIN 1234).\n";

@@ -25,7 +25,7 @@
     </div>
   }
   @default {
-    @if (store.photos().length === 0) {
+    @if (galleryPhotos().length === 0) {
       <div class="state">
         <app-icon name="camera" class="state-icon" />
         <h2>No photos yet</h2>
@@ -58,5 +58,12 @@
 <div #sentinel class="sentinel" aria-hidden="true"></div>
 
 @if (viewerView(); as view) {
-  <app-photo-viewer [view]="view" (closed)="close()" (step)="step($event)" (retry)="retryDeepLink()" />
+  <app-photo-viewer
+    [view]="view"
+    (closed)="close()"
+    (step)="step($event)"
+    (retry)="retryDeepLink()"
+    (openPhoto)="openPhoto($event)"
+    (deletePhoto)="deletePhoto($event)"
+  />
 }

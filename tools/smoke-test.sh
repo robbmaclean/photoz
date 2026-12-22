@@ -66,6 +66,7 @@ if [ -n "$event_id" ]; then
   check "download is an attachment" yes "$(curl -s -b "$JAR" -D - -o /dev/null "$BASE_URL/$download_url" | grep -qi '^content-disposition: attachment' && echo yes || echo no)"
   check "direct media URL is blocked" 404 "$(status "$BASE_URL/photobooth/media/processed_full/$filename")"
   check "locate finds the photo's event" yes "$(curl -s "$BASE_URL/api/locate.php?photo=$filename" | grep -q "\"eventId\":$event_id" && echo yes || echo no)"
+  check "photo delete needs admin" 403 "$(status -H 'Content-Type: application/json' -d "{\"photo\":\"$filename\",\"action\":\"delete\"}" "$BASE_URL/api/photo.php")"
   check "event changes need admin" 403 "$(status -H 'Content-Type: application/json' -d "{\"id\":$event_id,\"action\":\"delete\"}" "$BASE_URL/api/event.php")"
 else
   echo "  skip  no photos available for event/image checks"

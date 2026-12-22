@@ -99,16 +99,22 @@ final class ApiTest extends TestCase
         $this->assertSame(403, $this->post('session', ['pin' => '1001', 'eventId' => 2])->status);
     }
 
-    public function testEventUnlockLastsUntilTheEventEndsButAtLeastTwelveHours(): void
+    public function testGuestUnlockEffectivelyNeverExpiresButAdminDoes(): void
     {
         $this->addImage('a.jpg', 1_700_000_000);
         $this->get('listEvents');
         $cookie = $this->unlock('1001', 1);
+        $cookie = $this->unlock('1234', cookie: $cookie);
+        $this->assertNotNull($this->json($this->get('listEvents', cookie: $cookie))['adminExpiresAt']);
 
-        $this->now += 11 * 3600;
+        $this->now += 13 * 3600;
+        $events = $this->json($this->get('listEvents', cookie: $cookie));
+        $this->assertFalse($events['admin'], 'admin expires after 12 h');
+        $this->assertNull($events['adminExpiresAt']);
+        $this->assertTrue($events['events'][0]['unlocked'], '...and the browser falls back to its guest unlock');
+
+        $this->now += 398 * 86400;
         $this->assertSame(200, $this->get('listPhotos', ['event' => '1'], $cookie)->status);
-        $this->now += 2 * 3600;
-        $this->assertSame(401, $this->get('listPhotos', ['event' => '1'], $cookie)->status);
     }
 
     public function testTamperedCookieIsIgnored(): void
@@ -237,7 +243,7 @@ final class ApiTest extends TestCase
 
     public function testEmptyGalleryHasNoEvents(): void
     {
-        $this->assertSame(['activeEventId' => null, 'admin' => false, 'unassignedPhotoCount' => 0, 'events' => []], $this->json($this->get('listEvents')));
+        $this->assertSame(['activeEventId' => null, 'admin' => false, 'adminExpiresAt' => null, 'unassignedPhotoCount' => 0, 'events' => []], $this->json($this->get('listEvents')));
     }
 
     public function testInvalidAndUnknownEvents(): void
@@ -394,5 +400,61 @@ final class ApiTest extends TestCase
         $events = $this->json($this->get('listEvents', cookie: $cookie));
         $this->assertSame([1], array_column($events['events'], 'id'));
         $this->assertSame(404, $this->get('image', ['photo' => 'new1.jpg'], $cookie)->status);
+    }
+
+    public function testAdminCanChangeAnEventPin(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+        $cookie = $this->unlock('1234');
+        $base = ['id' => 1, 'action' => 'update', 'name' => '', 'start' => '2023-11-14T00:00:00Z', 'end' => '2023-11-15T00:00:00Z'];
+
+        $this->assertSame(400, $this->post('changeEvent', ['pin' => '12'] + $base, $cookie)->status);
+        $this->assertSame(400, $this->post('changeEvent', ['pin' => '1234'] + $base, $cookie)->status, 'must differ from the admin PIN');
+        $this->assertSame(200, $this->post('changeEvent', ['pin' => '2468'] + $base, $cookie)->status);
+
+        $this->assertSame('2468', $this->json($this->get('listEvents', cookie: $cookie))['events'][0]['pin']);
+        $this->assertSame(200, $this->post('session', ['pin' => '2468', 'eventId' => 1], ip: '10.9.9.9')->status);
+    }
+
+    public function testCollagesListTheirOriginals(): void
+    {
+        foreach ([0, 5, 10, 15] as $i => $offset) {
+            $this->addImage("shot{$i}.jpg", 1_700_000_000 + $offset, 64, 48);
+        }
+        $this->addImage('strip.jpg', 1_700_000_031, 20, 90);
+        $this->addImage('later.jpg', 1_700_000_500, 64, 48);
+        $cookie = $this->unlock('1234');
+        $this->get('listEvents');
+
+        $photos = array_column($this->json($this->get('listPhotos', ['event' => '1'], $cookie))['photos'], null, 'id');
+
+        $this->assertSame(['shot1.jpg', 'shot2.jpg', 'shot3.jpg'], $photos['strip.jpg']['originalIds'], 'shot0 is more than 30 s before the strip');
+        $this->assertSame('strip.jpg', $photos['shot3.jpg']['collageId']);
+        $this->assertNull($photos['shot0.jpg']['collageId']);
+        $this->assertNull($photos['later.jpg']['collageId']);
+        $this->assertSame([], $photos['later.jpg']['originalIds']);
+    }
+
+    public function testAdminCanDeleteAPhotoOrACollageWithItsOriginals(): void
+    {
+        foreach ([0, 10, 20] as $i => $offset) {
+            $this->addImage("shot{$i}.jpg", 1_700_000_000 + $offset, 64, 48);
+        }
+        $this->addImage('strip.jpg', 1_700_000_025, 20, 90);
+        $this->addImage('single.jpg', 1_700_000_900, 64, 48);
+        $cookie = $this->unlock('1234');
+        $this->get('listEvents');
+
+        $this->assertSame(403, $this->post('changePhoto', ['photo' => 'single.jpg', 'action' => 'delete'], $this->unlock('1001', 1, null))->status, 'guests cannot delete');
+        $this->assertSame(['deletedPhotos' => 1], $this->json($this->post('changePhoto', ['photo' => 'single.jpg', 'action' => 'delete'], $cookie)));
+        $this->assertSame(['deletedPhotos' => 4], $this->json($this->post('changePhoto', ['photo' => 'strip.jpg', 'action' => 'delete'], $cookie)));
+
+        $this->assertSame([], array_values(array_diff(scandir($this->mediaDir), ['.', '..'])));
+        $this->assertSame(404, $this->post('changePhoto', ['photo' => 'strip.jpg', 'action' => 'delete'], $cookie)->status);
+        $this->assertSame(400, $this->post('changePhoto', ['photo' => '../x.jpg', 'action' => 'delete'], $cookie)->status);
+
+        $this->addImage('single.jpg', 1_700_000_900, 64, 48); // re-uploaded by sync
+        $this->assertSame([], $this->json($this->get('listPhotos', ['event' => '1'], $cookie))['photos']);
     }
 }

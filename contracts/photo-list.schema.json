@@ -16,7 +16,7 @@
     "Photo": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "filename", "url", "downloadUrl", "thumbnailUrl", "takenAt", "size", "width", "height", "contentType", "revision"],
+      "required": ["id", "filename", "url", "downloadUrl", "thumbnailUrl", "takenAt", "size", "width", "height", "contentType", "revision", "originalIds", "collageId"],
       "properties": {
         "id": { "type": "string", "minLength": 1, "description": "Stable identifier; currently equal to filename. Used in deep links (?photo=...)." },
         "filename": { "type": "string", "minLength": 1 },
@@ -28,7 +28,9 @@
         "width": { "type": "integer", "minimum": 1, "description": "Displayed width in pixels." },
         "height": { "type": "integer", "minimum": 1, "description": "Displayed height in pixels." },
         "contentType": { "enum": ["image/jpeg", "image/png"] },
-        "revision": { "type": "string", "minLength": 1, "description": "Changes whenever the file changes." }
+        "revision": { "type": "string", "minLength": 1, "description": "Changes whenever the file changes." },
+        "originalIds": { "type": "array", "items": { "type": "string" }, "description": "For a collage: ids of the single photos it was made from, oldest first. Empty otherwise." },
+        "collageId": { "type": ["string", "null"], "description": "For an original photo: id of its collage (the gallery hides originals). Null otherwise." }
       }
     }
   }

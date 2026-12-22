@@ -59,6 +59,17 @@ services:
       - ./photobooth:/var/www/html/photobooth
       - preview_data:/var/www/photoz-data
 
+  # Regenerates the development sample photos and resets local event data:
+  # docker compose run --rm samples
+  samples:
+    build: ./backend
+    profiles: ["tools"]
+    command: ["php", "/srv/tools/make-sample-photos.php", "/photos", "/var/www/photoz-data"]
+    volumes:
+      - ./tools:/srv/tools:ro
+      - ./photobooth/media/processed_full:/photos
+      - backend_data:/var/www/photoz-data
+
   # HTTP smoke test against the preview (or set BASE_URL): docker compose run --rm smoke
   smoke:
     build: ./backend

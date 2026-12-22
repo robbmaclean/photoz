@@ -23,6 +23,7 @@ require_once __DIR__ . '/JsonFile.php';
 require_once __DIR__ . '/Event.php';
 require_once __DIR__ . '/EventCatalog.php';
 require_once __DIR__ . '/EventStore.php';
+require_once __DIR__ . '/CollageGrouper.php';
 require_once __DIR__ . '/Session.php';
 require_once __DIR__ . '/PinGuard.php';
 require_once __DIR__ . '/Request.php';

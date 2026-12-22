@@ -4,7 +4,7 @@ import { EventListResponse } from './event.model';
 import { EventStore } from './event-store';
 
 describe('EventStore', () => {
-  const list = (admin: boolean): EventListResponse => ({ activeEventId: 1, admin, unassignedPhotoCount: 0, events: [] });
+  const list = (admin: boolean): EventListResponse => ({ activeEventId: 1, admin, adminExpiresAt: null, unassignedPhotoCount: 0, events: [] });
 
   it('applies the newest response even if an older request finishes later (e.g. right after a PIN unlock)', async () => {
     let finishOld: (value: EventListResponse) => void = () => undefined;

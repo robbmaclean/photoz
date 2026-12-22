@@ -41,7 +41,7 @@ RewriteRule (^|/)\.(?!well-known(/|$)) - [R=404,L]
 RewriteRule ^photobooth(/|$) - [R=404,L]
 
 # API: only the public endpoints are reachable.
-RewriteRule ^api/(photos|events|locate|session|event|image|download|thumbnail)\.php$ - [L]
+RewriteRule ^api/(photos|events|locate|session|event|photo|image|download|thumbnail)\.php$ - [L]
 RewriteRule ^api(/|$) - [R=404,L]
 
 # Real files (index.html, hashed JS/CSS bundles, favicon, robots.txt).

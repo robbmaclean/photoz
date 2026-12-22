@@ -44,12 +44,17 @@ export class EventApi {
     return this.request<SessionResponse>('session.php', { action: 'lock' });
   }
 
-  updateEvent(id: number, name: string, start: string, end: string): Promise<{ id: number }> {
-    return this.request('event.php', { id, action: 'update', name, start, end });
+  updateEvent(id: number, name: string, start: string, end: string, pin?: string): Promise<{ id: number }> {
+    return this.request('event.php', { id, action: 'update', name, start, end, ...(pin ? { pin } : {}) });
   }
 
   deleteEvent(id: number): Promise<{ deletedPhotos: number }> {
     return this.request('event.php', { id, action: 'delete' });
+  }
+
+  /** Deletes one photo; for a collage also its originals. */
+  deletePhoto(photo: string): Promise<{ deletedPhotos: number }> {
+    return this.request('photo.php', { photo, action: 'delete' });
   }
 
   private async request<T>(path: string, body?: unknown): Promise<T> {

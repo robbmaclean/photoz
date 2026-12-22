@@ -53,6 +53,7 @@ export class ArchivePage {
   protected readonly draftName = signal('');
   protected readonly draftStart = signal('');
   protected readonly draftEnd = signal('');
+  protected readonly draftPin = signal('');
   protected readonly busy = signal(false);
   protected readonly message = signal('');
 
@@ -72,6 +73,7 @@ export class ArchivePage {
     this.draftName.set(event.name);
     this.draftStart.set(toZonedInput(event.start, this.config.timeZone));
     this.draftEnd.set(toZonedInput(event.end, this.config.timeZone));
+    this.draftPin.set(event.pin ?? '');
   }
 
   protected cancelEdit(): void {
@@ -90,8 +92,13 @@ export class ArchivePage {
       this.message.set('The end must be after the start.');
       return;
     }
+    const pin = this.draftPin().trim();
+    if (!/^\d{4,12}$/.test(pin)) {
+      this.message.set('The event PIN must be 4 to 12 digits.');
+      return;
+    }
     await this.run(async () => {
-      await this.api.updateEvent(event.id, this.draftName().trim(), start, end);
+      await this.api.updateEvent(event.id, this.draftName().trim(), start, end, pin !== event.pin ? pin : undefined);
       this.editingId.set(null);
     });
   }

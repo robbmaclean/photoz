@@ -38,6 +38,15 @@ describe('photo list', () => {
     expect(next[0]?.revision).toBe('r2');
   });
 
+  it('replaces originals when their collage arrives later', () => {
+    const current = mergePhotos([], [makePhoto('shot.jpg')]);
+    const next = mergePhotos(current, [
+      makePhoto('shot.jpg', undefined, 'r1', { collageId: 'strip.jpg' }),
+      makePhoto('strip.jpg', '2026-12-18T20:00:30Z', 'r1', { originalIds: ['shot.jpg'] }),
+    ]);
+    expect(next.find((p) => p.id === 'shot.jpg')?.collageId).toBe('strip.jpg');
+  });
+
   it('removes deleted photos', () => {
     const current = mergePhotos([], [makePhoto('a.jpg'), makePhoto('b.jpg')]);
     expect(mergePhotos(current, [makePhoto('b.jpg')]).map((p) => p.id)).toEqual(['b.jpg']);

@@ -20,6 +20,10 @@ export interface Photo {
   contentType: 'image/jpeg' | 'image/png';
   /** Changes whenever the underlying file changes. */
   revision: string;
+  /** For a collage: ids of the single photos it was made from (oldest first). Empty otherwise. */
+  originalIds: string[];
+  /** For an original photo: the collage it belongs to. The gallery hides originals. */
+  collageId: string | null;
 }
 
 export interface PhotoListResponse {

@@ -4,10 +4,19 @@
       <app-icon name="back" />
     </button>
     <span class="caption">{{ takenAt() }}</span>
-    <span class="bar-spacer"></span>
+    @if (current()?.collage; as collage) {
+      <button type="button" class="bar-link" (click)="openPhoto.emit(collage.id)">View collage</button>
+    } @else {
+      <span class="bar-spacer"></span>
+    }
   </header>
 
-  <div class="stage" (touchstart)="onTouchStart($event)" (touchend)="onTouchEnd($event)">
+  <div
+    class="stage"
+    [class.with-originals]="(current()?.originals?.length ?? 0) > 0"
+    (touchstart)="onTouchStart($event)"
+    (touchend)="onTouchEnd($event)"
+  >
     @if (current(); as view) {
       <div class="frame" [style.--ar]="view.photo.width / view.photo.height">
         @if (!loaded()) {
@@ -42,6 +51,23 @@
           <app-icon name="next" />
         </button>
       }
+      @if (view.originals.length > 0) {
+        <section class="originals" aria-label="Original photos">
+          <h2>Original photos ({{ view.originals.length }})</h2>
+          <ul>
+            @for (original of view.originals; track original.id; let i = $index) {
+              <li [style.--ar]="original.width / original.height">
+                <button type="button" class="original-open" (click)="openPhoto.emit(original.id)" [attr.aria-label]="'Open original photo ' + (i + 1)">
+                  <img [src]="original.thumbnailUrl" [attr.width]="original.width" [attr.height]="original.height" loading="lazy" alt="" />
+                </button>
+                <a class="original-download" [href]="original.downloadUrl" download [attr.aria-label]="'Download original photo ' + (i + 1)">
+                  <app-icon name="download" />
+                </a>
+              </li>
+            }
+          </ul>
+        </section>
+      }
     } @else {
       <div class="message" role="status" aria-live="polite">
         @switch (view().kind) {
@@ -75,6 +101,11 @@
       <button type="button" class="button" (click)="share(view.photo)">
         <app-icon name="share" /> Share
       </button>
+      @if (view.canDelete) {
+        <button type="button" class="button danger" (click)="deletePhoto.emit(view.photo)">
+          <app-icon name="trash" /> Delete
+        </button>
+      }
     </footer>
   }
 
