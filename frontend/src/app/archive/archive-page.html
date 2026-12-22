@@ -23,29 +23,7 @@
         @for (row of group.events; track row.event.id) {
           <li class="event">
             @if (editingId() === row.event.id) {
-              <form class="edit" (submit)="save(row.event, $event)">
-                <label>
-                  Name
-                  <input type="text" maxlength="80" placeholder="e.g. Smith wedding" [value]="draftName()" (input)="draftName.set(value($event))" />
-                </label>
-                <label>
-                  Start
-                  <input type="datetime-local" required [value]="draftStart()" (input)="draftStart.set(value($event))" />
-                </label>
-                <label>
-                  End
-                  <input type="datetime-local" required [value]="draftEnd()" (input)="draftEnd.set(value($event))" />
-                </label>
-                <label>
-                  Event PIN
-                  <input type="text" inputmode="numeric" pattern="[0-9]{4,12}" maxlength="12" required [value]="draftPin()" (input)="draftPin.set(value($event))" />
-                </label>
-                <p class="muted tz">Times are Pacific time. Leave the name empty to show the season. Changing the PIN doesn't sign out guests who already unlocked the event.</p>
-                <div class="edit-actions">
-                  <button type="submit" class="button primary" [disabled]="busy()">Save</button>
-                  <button type="button" class="button" (click)="cancelEdit()">Cancel</button>
-                </div>
-              </form>
+              <app-event-edit-form [event]="row.event" (saved)="onSaved()" (cancelled)="cancelEdit()" />
             } @else {
               <a class="event-link" [routerLink]="['/events', row.event.id]" [title]="row.tooltip">
                 @if (!row.event.unlocked) {
@@ -59,7 +37,7 @@
               </a>
               @if (events.admin()) {
                 <span class="admin">
-                  <span class="pin" title="Event PIN">PIN {{ row.event.pin }}</span>
+                  <span class="pin" [title]="row.event.open ? 'No PIN: anyone with the link can view this event' : 'Event PIN'">{{ row.event.open ? 'No PIN' : 'PIN ' + row.event.pin }}</span>
                   <button type="button" class="icon-button" [disabled]="busy()" (click)="edit(row.event)" [attr.aria-label]="'Edit ' + row.label">
                     <app-icon name="edit" />
                   </button>

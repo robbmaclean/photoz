@@ -23,7 +23,7 @@ describe('GalleryPage', () => {
     admin,
     adminExpiresAt: null,
     unassignedPhotoCount: 0,
-    events: [{ id: 1, name: '', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: serverPhotos.length, firstPhotoAt: null, lastPhotoAt: null, unlocked: !locked }],
+    events: [{ id: 1, name: '', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: serverPhotos.length, firstPhotoAt: null, lastPhotoAt: null, unlocked: !locked, open: false }],
   });
 
   beforeEach(() => {

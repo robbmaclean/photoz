@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { RouterLink } from '@angular/router';
 import { Title } from '@angular/platform-browser';
 import { EventApi, EventApiError } from '../events/event-api';
+import { EventEditForm } from '../events/event-edit-form';
 import { EventStore } from '../events/event-store';
 import { PhotoEvent } from '../events/event.model';
 import {
@@ -9,9 +10,7 @@ import {
   eventDate,
   eventTitle,
   eventTooltip,
-  fromZonedInput,
   groupByYear,
-  toZonedInput,
 } from '../events/event-format';
 import { PHOTOZ_CONFIG } from '../photoz.config';
 import { Icon } from '../shared/icon';
@@ -28,7 +27,7 @@ interface EventRow {
 @Component({
   selector: 'app-archive-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, PinPrompt],
+  imports: [RouterLink, Icon, PinPrompt, EventEditForm],
   templateUrl: './archive-page.html',
   styleUrl: './archive-page.css',
 })
@@ -51,10 +50,6 @@ export class ArchivePage {
   });
 
   protected readonly editingId = signal<number | null>(null);
-  protected readonly draftName = signal('');
-  protected readonly draftStart = signal('');
-  protected readonly draftEnd = signal('');
-  protected readonly draftPin = signal('');
   protected readonly busy = signal(false);
   protected readonly message = signal('');
 
@@ -71,37 +66,15 @@ export class ArchivePage {
   protected edit(event: PhotoEvent): void {
     this.message.set('');
     this.editingId.set(event.id);
-    this.draftName.set(event.name);
-    this.draftStart.set(toZonedInput(event.start, this.config.timeZone));
-    this.draftEnd.set(toZonedInput(event.end, this.config.timeZone));
-    this.draftPin.set(event.pin ?? '');
   }
 
   protected cancelEdit(): void {
     this.editingId.set(null);
   }
 
-  protected value(event: Event): string {
-    return (event.target as HTMLInputElement).value;
-  }
-
-  protected async save(event: PhotoEvent, submit: Event): Promise<void> {
-    submit.preventDefault();
-    const start = fromZonedInput(this.draftStart(), this.config.timeZone);
-    const end = fromZonedInput(this.draftEnd(), this.config.timeZone);
-    if (!start || !end || Date.parse(end) <= Date.parse(start)) {
-      this.message.set('The end must be after the start.');
-      return;
-    }
-    const pin = this.draftPin().trim();
-    if (!/^\d{4,12}$/.test(pin)) {
-      this.message.set('The event PIN must be 4 to 12 digits.');
-      return;
-    }
-    await this.run(async () => {
-      await this.api.updateEvent(event.id, this.draftName().trim(), start, end, pin !== event.pin ? pin : undefined);
-      this.editingId.set(null);
-    });
+  protected onSaved(): void {
+    this.editingId.set(null);
+    void this.events.load();
   }
 
   protected async remove(row: EventRow): Promise<void> {

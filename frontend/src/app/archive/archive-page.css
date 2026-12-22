@@ -97,39 +97,6 @@
   background: var(--surface);
 }
 
-.edit {
-  display: grid;
-  gap: 0.5rem;
-  width: 100%;
-  padding: 0.75rem 0;
-}
-
-.edit label {
-  display: grid;
-  gap: 0.2rem;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.edit input {
-  min-height: 2.5rem;
-  padding: 0 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  font: inherit;
-}
-
-.tz {
-  margin: 0;
-  font-size: 0.8rem;
-}
-
-.edit-actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
 .spinner {
   margin: 2rem auto;
 }

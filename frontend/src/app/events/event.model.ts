@@ -12,9 +12,11 @@ export interface PhotoEvent {
   photoCount: number;
   firstPhotoAt: string | null;
   lastPhotoAt: string | null;
-  /** True when this browser may view the event's photos. */
+  /** True when this browser may view the event's photos (always true for open events). */
   unlocked: boolean;
-  /** Event PIN; only present for admin sessions. */
+  /** True when the event has no PIN: anyone with the link can view it. */
+  open: boolean;
+  /** Event PIN (empty = open event); only present for admin sessions. */
   pin?: string;
 }
 

@@ -103,8 +103,10 @@ continue development (features, fixes, maintenance) without regressing anything 
     Justified-row grid (CSS `--ar` flex sizing, no cropping), incremental rendering, Safari scroll-anchor fallback,
     in-event deep-link waiting state machine (timeout effect depends only on a boolean computed).
   - `archive/archive-page.*` — events grouped by year (`12/12/2026+ Title (n photos)`, `Current` badge, lock icon
-    when not unlocked, native `title` tooltip with start/end/duration). Admin-only page: PIN shown, inline edit form
-    (name, start, end in booth time, PIN 4–12 digits), delete with `confirm()`.
+    when not unlocked, native `title` tooltip with start/end/duration). Admin-only page: PIN shown ("No PIN" for
+    open events), shared `events/event-edit-form` (name, start, end in booth time, PIN 4–12 digits or empty = open
+    event; `updateEvent` pin `undefined` = unchanged, `''` = remove), delete with `confirm()`. The same form opens
+    in a dialog from the ✏️ button next to the event title in the app header (admin + gallery route only).
   - `settings/` — `settings-api.ts` + `settings-page` (admin-only App settings form; admin PIN is write-only).
   - `shared/pin-prompt.ts` — digits-only PIN form (`eventId` null = admin only); `shared/icon.ts` inline SVGs
     (add new icons there, e.g. shield/key/settings/chevron-down/logout/lock).
@@ -196,7 +198,9 @@ continue development (features, fixes, maintenance) without regressing anything 
   1 h doubling per repeat (max 24 h, escalation forgotten after a quiet day); a correct PIN never resets counters.
   Uses `REMOTE_ADDR` only (never trust `X-Forwarded-For`).
 - Public without PIN: `events.php` (only the current event + events this browser unlocked; admins get all with
-  PINs), `locate.php` (event id of a filename). Everything image-related returns 401 until unlocked; image
+  PINs), `locate.php` (event id of a filename). **Open events** (pin `''`, set by an admin clearing the PIN) are
+  viewable by everyone: `Api::canView()` = pin empty or session unlock; `events.php` returns `open` per event and
+  the header shows no Guest chip for them. An empty PIN never unlocks anything via `session.php`. Everything image-related returns 401 until unlocked; image
   responses are `Cache-Control: private`.
 
 ### App settings — `Settings` + `api/settings.php` (admin only)

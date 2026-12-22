@@ -17,7 +17,7 @@
     "Event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "start", "end", "photoCount", "firstPhotoAt", "lastPhotoAt", "unlocked"],
+      "required": ["id", "name", "start", "end", "photoCount", "firstPhotoAt", "lastPhotoAt", "unlocked", "open"],
       "properties": {
         "id": { "type": "integer", "minimum": 1, "description": "Incrementing id assigned when the event is created; used in /events/{id}." },
         "name": { "type": "string", "maxLength": 80, "description": "Empty unless an admin set one (the UI then shows e.g. \"Fall 2026\")." },
@@ -26,8 +26,9 @@
         "photoCount": { "type": "integer", "minimum": 0, "description": "Gallery items: a collage counts once; its original photos are not counted separately." },
         "firstPhotoAt": { "type": ["string", "null"], "format": "date-time" },
         "lastPhotoAt": { "type": ["string", "null"], "format": "date-time" },
-        "unlocked": { "type": "boolean", "description": "True when this browser may view the event's photos." },
-        "pin": { "type": "string", "pattern": "^[0-9]+$", "description": "Event PIN; admin sessions only." }
+        "unlocked": { "type": "boolean", "description": "True when this browser may view the event's photos (always true for open events)." },
+        "open": { "type": "boolean", "description": "True when the event has no PIN: anyone with the link can view it." },
+        "pin": { "type": "string", "pattern": "^([0-9]{4,12})?$", "description": "Event PIN (empty = open event); admin sessions only." }
       }
     }
   }

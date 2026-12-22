@@ -9,17 +9,22 @@ import { PhotoApi } from './photos/photo-api';
 
 describe('App shell access indicator', () => {
   let admin: boolean;
+  let open: boolean;
+  const pin = '4821';
   const list = (): EventListResponse => ({
     activeEventId: 1,
     admin,
     adminExpiresAt: admin ? '2099-01-01T00:00:00Z' : null,
     unassignedPhotoCount: 0,
-    events: [{ id: 1, name: 'Party', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: 1, firstPhotoAt: null, lastPhotoAt: null, unlocked: true }],
+    events: [{ id: 1, name: 'Party', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: 1, firstPhotoAt: null, lastPhotoAt: null, unlocked: true, open, ...(admin ? { pin } : {}) }],
   });
   let lockAdmin: ReturnType<typeof vi.fn>;
+  let updateEvent: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     admin = true;
+    open = false;
+    updateEvent = vi.fn().mockResolvedValue({ id: 1 });
     lockAdmin = vi.fn(async () => {
       admin = false;
       return { admin: false, unlockedEventIds: [1] };
@@ -27,7 +32,7 @@ describe('App shell access indicator', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
-        { provide: EventApi, useValue: { fetchEvents: async () => list(), lockAdmin } },
+        { provide: EventApi, useValue: { fetchEvents: async () => list(), lockAdmin, updateEvent } },
         { provide: PhotoApi, useValue: { fetchPhotos: async () => [] } },
       ],
     });
@@ -81,6 +86,35 @@ describe('App shell access indicator', () => {
     fixture.detectChanges();
     el.querySelectorAll<HTMLButtonElement>('.menu button[role="menuitem"]')[0]?.click();
     await vi.waitFor(() => expect(lockAdmin).toHaveBeenCalled());
+  });
+
+  it('lets admins edit the event in view from the header, including removing its PIN', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    el.querySelector<HTMLButtonElement>('.app-event-edit')?.click();
+    fixture.detectChanges();
+    const form = el.querySelector<HTMLFormElement>('.event-dialog form');
+    const pinInput = Array.from(form?.querySelectorAll('label') ?? [])
+      .find((l) => l.textContent?.includes('Event PIN'))
+      ?.querySelector('input');
+    expect(pinInput?.value).toBe(pin);
+
+    pinInput!.value = '';
+    pinInput!.dispatchEvent(new Event('input'));
+    form!.dispatchEvent(new Event('submit'));
+    await vi.waitFor(() => expect(updateEvent).toHaveBeenCalled());
+    expect(updateEvent.mock.calls[0]?.[0]).toBe(1);
+    expect(updateEvent.mock.calls[0]?.[4]).toBe('');
+  });
+
+  it('hides the edit button and the guest chip for visitors of an open event', async () => {
+    admin = false;
+    open = true;
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.app-event-edit')).toBeNull();
+    expect(el.querySelector('.access')).toBeNull();
   });
 });
 describe('readVersion', () => {

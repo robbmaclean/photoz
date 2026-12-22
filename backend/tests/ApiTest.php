@@ -417,6 +417,27 @@ final class ApiTest extends TestCase
         $this->assertSame(200, $this->post('session', ['pin' => '2468', 'eventId' => 1], ip: '10.9.9.9')->status);
     }
 
+    public function testAnEventWithoutAPinIsOpenToEveryone(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+        $cookie = $this->unlock('1234');
+        $base = ['id' => 1, 'action' => 'update', 'name' => '', 'start' => '2023-11-14T00:00:00Z', 'end' => '2023-11-15T00:00:00Z'];
+
+        $this->assertSame(200, $this->post('changeEvent', ['pin' => ''] + $base, $cookie)->status);
+
+        $event = $this->json($this->get('listEvents'))['events'][0];
+        $this->assertTrue($event['open']);
+        $this->assertTrue($event['unlocked']);
+        $this->assertSame(200, $this->get('listPhotos', ['event' => '1'])->status);
+        $this->assertSame(200, $this->get('image', ['photo' => 'a.jpg'])->status);
+        $this->assertSame(400, $this->post('session', ['pin' => '', 'eventId' => 1], ip: '10.9.9.9')->status, 'an empty PIN never unlocks');
+
+        $this->assertSame(200, $this->post('changeEvent', ['pin' => '2468'] + $base, $cookie)->status);
+        $this->assertFalse($this->json($this->get('listEvents'))['events'][0]['open']);
+        $this->assertSame(401, $this->get('listPhotos', ['event' => '1'])->status, 'setting a PIN locks it again');
+    }
+
     public function testCollagesListTheirOriginals(): void
     {
         foreach ([0, 5, 10, 15] as $i => $offset) {

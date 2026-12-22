@@ -43,6 +43,38 @@
   text-overflow: ellipsis;
 }
 
+.app-event-group {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* Admin shortcut to edit the event in view; negative margins keep the header height unchanged. */
+.app-event-edit {
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: -0.4rem 0 -0.4rem 0.1rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.app-event-edit:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.admin-dialog.event-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  padding: 1.25rem 1.25rem 0.75rem;
+}
+
+.event-dialog-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
 .app-header-end {
   display: flex;
   flex-shrink: 0;

@@ -13,6 +13,7 @@ const eventFields: Record<keyof PhotoEvent, true> = {
   firstPhotoAt: true,
   lastPhotoAt: true,
   unlocked: true,
+  open: true,
   pin: true,
 };
 const listFields: Record<keyof EventListResponse, true> = { activeEventId: true, admin: true, adminExpiresAt: true, unassignedPhotoCount: true, events: true };
