@@ -47,7 +47,7 @@ continue development (features, fixes, maintenance) without regressing anything 
 - **`photobooth/` is externally managed** by Photobooth-App + rclone (may delete/replace files). Never put code,
   config, caches or metadata in it; deployments must never overwrite or remove it. Security rules live in the
   web-root `.htaccess`, not inside `photobooth/`. Uploaded photos are read-only **except** the owner-requested
-  admin "delete event" action (see Events), which unlinks that event's validated files.
+  admin "delete event" and "delete photo" actions (see Events), which unlink validated files.
 - **Requirement changes since docs/requirements.md** (owner decisions, they override the doc):
   events + archive, PIN protection (event PINs + admin PIN — "light security, PIN not password"), admin
   edit/delete of events, deleting photo files on event delete, version in the footer, GitHub Actions deploy,
@@ -103,9 +103,11 @@ continue development (features, fixes, maintenance) without regressing anything 
     Justified-row grid (CSS `--ar` flex sizing, no cropping), incremental rendering, Safari scroll-anchor fallback,
     in-event deep-link waiting state machine (timeout effect depends only on a boolean computed).
   - `archive/archive-page.*` — events grouped by year (`12/12/2026+ Title (n photos)`, `Current` badge, lock icon
-    when not unlocked, native `title` tooltip with start/end/duration). Admin: PIN shown, inline edit form
+    when not unlocked, native `title` tooltip with start/end/duration). Admin-only page: PIN shown, inline edit form
     (name, start, end in booth time, PIN 4–12 digits), delete with `confirm()`.
-  - `shared/pin-prompt.ts` — digits-only PIN form (`eventId` null = admin only); `shared/icon.ts` inline SVGs.
+  - `settings/` — `settings-api.ts` + `settings-page` (admin-only App settings form; admin PIN is write-only).
+  - `shared/pin-prompt.ts` — digits-only PIN form (`eventId` null = admin only); `shared/icon.ts` inline SVGs
+    (add new icons there, e.g. shield/key/settings/chevron-down/logout/lock).
   - `app.ts` — header: Photoz + event title (vertically **centered**, `.app-title { align-items: center }`), live
     status, **access chip** (`Admin` amber with shield / `Guest` grey with key, computed from `events.admin()` and
     `currentEvent().unlocked`). **Admin banner** under the header while admin ("Admin mode · … until 7:07 AM" +
@@ -124,21 +126,24 @@ continue development (features, fixes, maintenance) without regressing anything 
     differ (originals are uploaded before their collage, so `collageId` appears later without a new revision).
 - `backend/public/` mirrors the production web root (minus the Angular build):
   - `.htaccess` — HTTPS redirect for real domains, dotfile block, **everything under `photobooth/` → 404**,
-    allow-list `api/(photos|events|locate|session|event|image|download|thumbnail).php`, rest of `api/` → 404, SPA
+    allow-list `api/(photos|events|locate|session|event|photo|settings|image|download|thumbnail).php` (add any
+    new endpoint here), rest of `api/` → 404, SPA
     fallback to `index.html` (asset-like misses get a real 404), `SetHandler default-handler` + sandbox CSP under
     `/photobooth/`, security + `X-Robots-Tag` headers, caching (hashed bundles immutable, `index.html` no-cache).
-  - `api/config.php` (+ server-only `api/config.local.php`, never deployed, holds the real `adminPin`) —
+  - `api/config.php` (+ optional server-only `api/config.local.php`, never deployed; the admin PIN is normally
+    changed via the App settings page → `dataDir/settings.json`, which overrides both) —
     `mediaDir`, `apiUrl`, `cacheDir` (`<site>/../photoz-cache`), `dataDir` (`<site>/../photoz-data`), `adminPin`
     (default `1234` = `Config::DEFAULT_ADMIN_PIN`), `timeZone`, `eventEndHour` 6, `eventPinDigits` 4,
     `adminSessionMinutes` 15, `eventSessionDays` 400, `newEventPin`, `collageWindowSeconds` 30, PIN throttling, upload/thumbnail settings.
   - `api/lib/` (blocked by its own `.htaccess`): `PhotoLibrary` (discovery, filename allow-list regex, no `..`,
     no symlinks, realpath must stay in mediaDir; doesn't cache "invalid" for files changed < 60 s ago),
     `ImageValidator`, `MetadataCache`, `Thumbnailer`, `JsonFile` (locked read-modify-write of a JSON file, atomic
-    rename, only rewrites when changed), `Event`/`EventCatalog`/`EventStore` (see Events), `Session` (signed
+    rename, only rewrites when changed), `Event`/`EventCatalog`/`EventStore` (see Events), `CollageGrouper` (see Collages),
+    `Settings` (see App settings), `Config`, `Session` (signed
     cookie; signing key + `createdAt` in `dataDir/session-key.json`), `PinGuard` (throttling), `Request` (testable
     request value), `Api` (endpoint logic returning `Response`), `Response`, `bootstrap.php` (`photoz_handle()`).
   - Each endpoint file is one line: `photoz_handle('<Api method>')`.
-- `contracts/` — `photo-list`, `event-list`, `session`, `error` schemas + `examples/`. Changing the API means
+- `contracts/` — `photo-list`, `event-list`, `session`, `error`, `app-settings` schemas + `examples/`. Changing the API means
   updating the schema, PHP (`Photo::toApi` / `Api`), TS models and examples; `ContractTest.php`,
   `photo.model.spec.ts` and `event.model.spec.ts` enforce it.
 - `tools/` — `build-deploy.sh` (assembles `dist/deploy/`, stamps the version, fails if `photobooth/` would be
@@ -191,7 +196,8 @@ continue development (features, fixes, maintenance) without regressing anything 
   1 h doubling per repeat (max 24 h, escalation forgotten after a quiet day); a correct PIN never resets counters.
   Uses `REMOTE_ADDR` only (never trust `X-Forwarded-For`).
 - Public without PIN: `events.php` (only the current event + events this browser unlocked; admins get all with
-  PINs), `locate.php` (event id of a filename).
+  PINs), `locate.php` (event id of a filename). Everything image-related returns 401 until unlocked; image
+  responses are `Cache-Control: private`.
 
 ### App settings — `Settings` + `api/settings.php` (admin only)
 - Editable keys: `adminPin` (write-only), `adminSessionMinutes` 1–1440, `eventSessionDays` 1–400, `eventEndHour`
@@ -199,7 +205,7 @@ continue development (features, fixes, maintenance) without regressing anything 
   `dataDir/settings.json`; `Settings::apply()` merges them into the raw config in `bootstrap.php` (and in the test
   fixtures). Precedence: `config.php` < `config.local.php` < settings.json. GET never returns the admin PIN, only
   `adminPinIsDefault`. Contract: `contracts/app-settings.schema.json`; frontend `settings/settings-api.ts` + page.
-  Everything image-related returns 401 until unlocked; image responses are `Cache-Control: private`.
+- Admin sign-in is app-wide (not per event); the owner explicitly declined a per-event admin timeout.
 
 ### Upload completion detection (important, keep it)
 rclone ≥1.63 uploads SFTP files as `name.<hash>.partial` then renames (unless `--inplace`). A file is shown only
@@ -213,7 +219,8 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
   `unprocessed_original`) are never public. Photobooth-App previews/thumbnails are not synced, hence server thumbnails.
 - QR "Manual Public Link" = `https://photoz.robbmaclean.com/?photo={filename}`.
 - Production paths: web root `/home/photozrm/photoz.robbmaclean.com/`, cache `/home/photozrm/photoz-cache/`,
-  data `/home/photozrm/photoz-data/` (events.json, session-key.json, pin-attempts.json — back up events.json).
+  data `/home/photozrm/photoz-data/` (events.json, settings.json, session-key.json, pin-attempts.json — back up
+  events.json and settings.json).
 
 ## Versioning & CI/CD
 
@@ -247,6 +254,7 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
 | Task | Command |
 | --- | --- |
 | Dev stack (http://localhost:4200, backend :8081) | `docker compose up --build` |
+| Stop dev stack (keeps data) | Ctrl+C, or `docker compose down` (avoid `-v` unless you want to wipe events/PINs) |
 | Frontend tests | `docker compose run --rm frontend npm test` |
 | Backend tests | `docker compose run --rm backend composer test` |
 | Add/update npm packages | `docker compose run --rm frontend npm install <pkg>` |
@@ -284,7 +292,11 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
   The store still performs the first load and the post-unlock load, but background polls won't run.
 - Copied photos keep their old mtime, so they join an old event; set a current timestamp to simulate a new event.
 - **Owner confusion to avoid:** never make a button that looks like navigation silently sign the user out (the old
-  footer "Admin" did that and looked like data loss). Sign-out lives in the admin banner, clearly labelled.
+  footer "Admin" did that and looked like data loss). Sign-out lives in the admin banner and admin menu, clearly
+  labelled.
+- **Owner workflow:** work on a feature branch (currently `feature/events`, not merged to `main` yet — merging
+  deploys a MINOR bump since commits are `feat:`). Commit with Conventional Commits; the owner pushes/publishes
+  branches himself via VS Code unless he asks you to push.
 - The smoke test needs at least one event with photos; it unlocks with `ADMIN_PIN` (default 1234 — fine because
   the preview is reached from a private Docker IP).
 - If Docker commands fail with `dockerDesktopLinuxEngine` pipe errors, Docker Desktop stopped: start
