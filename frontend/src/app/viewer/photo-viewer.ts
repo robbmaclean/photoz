@@ -20,7 +20,18 @@ import { sharePhoto } from './share';
 
 export type ViewerView =
   | { kind: 'loading' }
-  | { kind: 'photo'; photo: Photo; hasPrevious: boolean; hasNext: boolean }
+  | {
+      kind: 'photo';
+      photo: Photo;
+      hasPrevious: boolean;
+      hasNext: boolean;
+      /** For a collage: the single photos it was made from. */
+      originals: Photo[];
+      /** For an original: the collage it belongs to. */
+      collage: Photo | null;
+      /** Admin mode: show the delete button. */
+      canDelete: boolean;
+    }
   | { kind: 'waiting' }
   | { kind: 'timeout' };
 
@@ -43,6 +54,9 @@ export class PhotoViewer implements OnDestroy {
   /** +1 = next (older) photo, -1 = previous (newer) photo. */
   readonly step = output<1 | -1>();
   readonly retry = output<void>();
+  /** Open another photo (an original of this collage, or the collage of this original). */
+  readonly openPhoto = output<string>();
+  readonly deletePhoto = output<Photo>();
 
   private readonly document = inject(DOCUMENT);
   private readonly config = inject(PHOTOZ_CONFIG);

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/session.schema.json",
+  "title": "Session",
+  "description": "Response of GET/POST api/session.php: what this browser has unlocked. The unlock itself is stored in the HttpOnly `photoz_session` cookie.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["admin", "unlockedEventIds"],
+  "properties": {
+    "admin": { "type": "boolean" },
+    "unlockedEventIds": { "type": "array", "items": { "type": "integer", "minimum": 1 } }
+  }
+}

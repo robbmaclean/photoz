@@ -12,9 +12,11 @@ services:
       - backend_vendor:/srv/backend/vendor
       - ./contracts:/srv/contracts:ro
       - ./backend/public:/var/www/html
-      - ./photobooth:/var/www/html/photobooth:ro
+      # Writable: admins can delete events (and their photos).
+      - ./photobooth:/var/www/html/photobooth
+      - backend_data:/var/www/photoz-data
 
-  # Angular dev server with hot reload; proxies /api and /photobooth to backend.
+  # Angular dev server with hot reload; proxies /api to the backend.
   frontend:
     build: ./frontend
     ports:
@@ -54,7 +56,19 @@ services:
     command: ["sh", "-c", "cp -a /deploy/. /var/www/html/ && exec apache2-foreground"]
     volumes:
       - ./dist/deploy:/deploy:ro
-      - ./photobooth:/var/www/html/photobooth:ro
+      - ./photobooth:/var/www/html/photobooth
+      - preview_data:/var/www/photoz-data
+
+  # Regenerates the development sample photos and resets local event data:
+  # docker compose run --rm samples
+  samples:
+    build: ./backend
+    profiles: ["tools"]
+    command: ["php", "/srv/tools/make-sample-photos.php", "/photos", "/var/www/photoz-data"]
+    volumes:
+      - ./tools:/srv/tools:ro
+      - ./photobooth/media/processed_full:/photos
+      - backend_data:/var/www/photoz-data
 
   # HTTP smoke test against the preview (or set BASE_URL): docker compose run --rm smoke
   smoke:
@@ -68,5 +82,7 @@ services:
 
 volumes:
   backend_vendor:
+  backend_data:
+  preview_data:
   frontend_node_modules:
   frontend_angular_cache:

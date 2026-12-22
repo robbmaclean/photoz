@@ -19,11 +19,19 @@ const photoFields: Record<keyof Photo, true> = {
   height: true,
   contentType: true,
   revision: true,
+  originalIds: true,
+  collageId: true,
 };
 const contentTypes: Record<Photo['contentType'], true> = { 'image/jpeg': true, 'image/png': true };
 const errorCodes: Record<ApiErrorResponse['error']['code'], true> = {
   invalid_photo: true,
   photo_not_found: true,
+  invalid_request: true,
+  event_not_found: true,
+  locked: true,
+  wrong_pin: true,
+  too_many_attempts: true,
+  forbidden: true,
   method_not_allowed: true,
   media_unavailable: true,
   internal_error: true,

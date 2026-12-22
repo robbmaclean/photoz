@@ -2,9 +2,5 @@
   "/api": {
     "target": "http://backend:80",
     "secure": false
-  },
-  "/photobooth": {
-    "target": "http://backend:80",
-    "secure": false
   }
 }

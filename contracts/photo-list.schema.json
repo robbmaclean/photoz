@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://photoz.robbmaclean.com/contracts/photo-list.schema.json",
   "title": "PhotoList",
-  "description": "Response of GET api/photos.php. Photos are ordered newest first (takenAt descending, then filename descending). Mirrored by frontend/src/app/photos/photo.model.ts and backend/public/api/lib/Photo.php.",
+  "description": "Response of GET api/photos.php?event={id} (requires the event to be unlocked). Photos are ordered newest first (takenAt descending, then filename descending). Mirrored by frontend/src/app/photos/photo.model.ts and backend/public/api/lib/Photo.php.",
   "type": "object",
   "additionalProperties": false,
   "required": ["photos"],
@@ -16,11 +16,11 @@
     "Photo": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "filename", "url", "downloadUrl", "thumbnailUrl", "takenAt", "size", "width", "height", "contentType", "revision"],
+      "required": ["id", "filename", "url", "downloadUrl", "thumbnailUrl", "takenAt", "size", "width", "height", "contentType", "revision", "originalIds", "collageId"],
       "properties": {
         "id": { "type": "string", "minLength": 1, "description": "Stable identifier; currently equal to filename. Used in deep links (?photo=...)." },
         "filename": { "type": "string", "minLength": 1 },
-        "url": { "type": "string", "description": "Site-relative URL of the original, full-size image (includes a ?v= revision)." },
+        "url": { "type": "string", "description": "Site-relative URL of the original, full-size image, served by api/image.php (includes a ?v= revision)." },
         "downloadUrl": { "type": "string", "description": "Site-relative URL that downloads the original image as an attachment." },
         "thumbnailUrl": { "type": "string", "description": "Site-relative URL of a small gallery image (falls back to the original)." },
         "takenAt": { "type": "string", "format": "date-time", "description": "UTC timestamp (file modification time preserved by rclone)." },
@@ -28,7 +28,9 @@
         "width": { "type": "integer", "minimum": 1, "description": "Displayed width in pixels." },
         "height": { "type": "integer", "minimum": 1, "description": "Displayed height in pixels." },
         "contentType": { "enum": ["image/jpeg", "image/png"] },
-        "revision": { "type": "string", "minLength": 1, "description": "Changes whenever the file changes." }
+        "revision": { "type": "string", "minLength": 1, "description": "Changes whenever the file changes." },
+        "originalIds": { "type": "array", "items": { "type": "string" }, "description": "For a collage: ids of the single photos it was made from, oldest first. Empty otherwise." },
+        "collageId": { "type": ["string", "null"], "description": "For an original photo: id of its collage (the gallery hides originals). Null otherwise." }
       }
     }
   }

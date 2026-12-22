@@ -12,8 +12,20 @@
       <button type="button" class="button primary" (click)="store.refresh()">Try again</button>
     </div>
   }
+  @case ('locked') {
+    <div class="state">
+      <app-pin-prompt [eventId]="eventId()" heading="These photos are private" (unlocked)="onUnlocked()" />
+    </div>
+  }
+  @case ('not-found') {
+    <div class="state" role="alert">
+      <h2>This event doesn't exist</h2>
+      <p>It may have been removed.</p>
+      <a class="button primary" routerLink="/archive">Browse the photo archive</a>
+    </div>
+  }
   @default {
-    @if (store.photos().length === 0) {
+    @if (galleryPhotos().length === 0) {
       <div class="state">
         <app-icon name="camera" class="state-icon" />
         <h2>No photos yet</h2>
@@ -46,5 +58,12 @@
 <div #sentinel class="sentinel" aria-hidden="true"></div>
 
 @if (viewerView(); as view) {
-  <app-photo-viewer [view]="view" (closed)="close()" (step)="step($event)" (retry)="retryDeepLink()" />
+  <app-photo-viewer
+    [view]="view"
+    (closed)="close()"
+    (step)="step($event)"
+    (retry)="retryDeepLink()"
+    (openPhoto)="openPhoto($event)"
+    (deletePhoto)="deletePhoto($event)"
+  />
 }

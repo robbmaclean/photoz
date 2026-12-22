@@ -20,6 +20,10 @@ export interface Photo {
   contentType: 'image/jpeg' | 'image/png';
   /** Changes whenever the underlying file changes. */
   revision: string;
+  /** For a collage: ids of the single photos it was made from (oldest first). Empty otherwise. */
+  originalIds: string[];
+  /** For an original photo: the collage it belongs to. The gallery hides originals. */
+  collageId: string | null;
 }
 
 export interface PhotoListResponse {
@@ -28,7 +32,18 @@ export interface PhotoListResponse {
 
 export interface ApiErrorResponse {
   error: {
-    code: 'invalid_photo' | 'photo_not_found' | 'method_not_allowed' | 'media_unavailable' | 'internal_error';
+    code:
+      | 'invalid_photo'
+      | 'photo_not_found'
+      | 'invalid_request'
+      | 'event_not_found'
+      | 'locked'
+      | 'wrong_pin'
+      | 'too_many_attempts'
+      | 'forbidden'
+      | 'method_not_allowed'
+      | 'media_unavailable'
+      | 'internal_error';
     message: string;
   };
 }

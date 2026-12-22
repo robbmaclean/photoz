@@ -1,0 +1,43 @@
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { EventApi } from './event-api';
+import { EventListResponse, PhotoEvent } from './event.model';
+
+/** Shared, app-wide view of the event list and the admin state. */
+@Injectable({ providedIn: 'root' })
+export class EventStore {
+  private readonly api = inject(EventApi);
+  private readonly listSignal = signal<EventListResponse | null>(null);
+  private readonly errorSignal = signal(false);
+  private requestCount = 0;
+
+  /** Event shown in the gallery right now (set by the gallery page), for the header. */
+  readonly currentEventId = signal<number | null>(null);
+
+  readonly loaded = computed(() => this.listSignal() !== null);
+  readonly error = this.errorSignal.asReadonly();
+  readonly events = computed<readonly PhotoEvent[]>(() => this.listSignal()?.events ?? []);
+  readonly activeEventId = computed(() => this.listSignal()?.activeEventId ?? null);
+  readonly admin = computed(() => this.listSignal()?.admin ?? false);
+  readonly adminExpiresAt = computed(() => this.listSignal()?.adminExpiresAt ?? null);
+  readonly unassignedPhotoCount = computed(() => this.listSignal()?.unassignedPhotoCount ?? 0);
+  readonly currentEvent = computed(() => {
+    const id = this.currentEventId();
+    return this.events().find((event) => event.id === id) ?? null;
+  });
+
+  /** Reloads the list. Every call fetches fresh data; only the newest response is applied. */
+  async load(): Promise<void> {
+    const request = ++this.requestCount;
+    try {
+      const list = await this.api.fetchEvents();
+      if (request === this.requestCount) {
+        this.listSignal.set(list);
+        this.errorSignal.set(false);
+      }
+    } catch {
+      if (request === this.requestCount) {
+        this.errorSignal.set(true);
+      }
+    }
+  }
+}

@@ -12,7 +12,8 @@ COPY --from=composer:2.11.4 /usr/bin/composer /usr/bin/composer
 COPY docker/apache-photoz.conf /etc/apache2/conf-enabled/photoz.conf
 COPY docker/php-photoz.ini /usr/local/etc/php/conf.d/photoz.ini
 
-# Application cache lives outside the web root, mirroring production.
-RUN mkdir -p /var/www/photoz-cache && chown www-data:www-data /var/www/photoz-cache
+# Application cache and data live outside the web root, mirroring production.
+RUN mkdir -p /var/www/photoz-cache /var/www/photoz-data \
+    && chown www-data:www-data /var/www/photoz-cache /var/www/photoz-data
 
 WORKDIR /srv/backend

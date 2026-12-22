@@ -20,6 +20,7 @@ namespace Photoz;
 final class PhotoLibrary
 {
     private const FILENAME_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9 ._()~+\-]{0,250}$/';
+    private const RECHECK_RECENT_SECONDS = 60;
 
     /** @var \Closure(): int */
     private \Closure $clock;
@@ -123,7 +124,11 @@ final class PhotoLibrary
                 : null;
         } else {
             $info = ImageValidator::inspect($path, $stat['size']);
-            $this->cache->put($filename, $fingerprint, $info);
+            // Don't remember "incomplete" for files changed in the last minute: some file systems
+            // (e.g. network/bind mounts) expose final size and timestamps before all content lands.
+            if ($info !== null || ($this->clock)() - $lastChange > self::RECHECK_RECENT_SECONDS) {
+                $this->cache->put($filename, $fingerprint, $info);
+            }
         }
 
         if ($info === null) {

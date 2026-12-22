@@ -15,9 +15,13 @@ if ! printf '%s' "$APP_VERSION" | grep -Eq '^[0-9A-Za-z.+() -]{1,80}$'; then
   echo "photoz: ERROR - invalid APP_VERSION '$APP_VERSION'" >&2
   exit 1
 fi
-sed -i "s|<meta name=\"photoz-version\" content=\"[^\"]*\">|<meta name=\"photoz-version\" content=\"$APP_VERSION\">|" /app/dist/frontend/browser/index.html
-grep -qF "content=\"$APP_VERSION\"" /app/dist/frontend/browser/index.html || { echo "photoz: ERROR - version not stamped" >&2; exit 1; }
-echo "photoz: version $APP_VERSION"
+# Stamp in memory and write the result once (re-reading a just-replaced file through a
+# Docker Desktop bind mount can return stale content).
+INDEX_HTML=$(sed "s|<meta name=\"photoz-version\" content=\"[^\"]*\">|<meta name=\"photoz-version\" content=\"$APP_VERSION\">|" /app/dist/frontend/browser/index.html)
+case "$INDEX_HTML" in
+  *"<meta name=\"photoz-version\" content=\"$APP_VERSION\">"*) echo "photoz: version $APP_VERSION" ;;
+  *) echo "photoz: ERROR - version not stamped" >&2; exit 1 ;;
+esac
 
 echo "photoz: assembling $OUT ..."
 mkdir -p "$OUT"
@@ -25,6 +29,7 @@ mkdir -p "$OUT"
 find "$OUT" -mindepth 1 -delete
 
 cp -R /app/dist/frontend/browser/. "$OUT/"
+printf '%s\n' "$INDEX_HTML" > "$OUT/index.html"
 cp /backend-public/.htaccess /backend-public/robots.txt "$OUT/"
 mkdir -p "$OUT/api"
 cp /backend-public/api/*.php "$OUT/api/"

@@ -1,38 +1,147 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, computed, inject } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, DOCUMENT, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { RouterLink, RouterOutlet } from '@angular/router';
+import { EventApi } from './events/event-api';
+import { EventStore } from './events/event-store';
+import { eventTitle } from './events/event-format';
 import { PhotoStore } from './photos/photo-store';
 import { PHOTOZ_CONFIG } from './photoz.config';
 import { Icon } from './shared/icon';
+import { PinPrompt } from './shared/pin-prompt';
 
+/**
+ * Access levels shown in the header:
+ *   Guest — this browser unlocked the current event with its event PIN (never expires in practice).
+ *   Admin — the admin PIN was entered: everything is unlocked and editable for 12 h. Admin mode is a
+ *           layer on top of guest access: exiting it (or its timeout) returns to the guest unlocks.
+ */
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, Icon],
+  imports: [RouterOutlet, RouterLink, Icon, PinPrompt],
   template: `
     <header class="app-header">
-      <h1 class="app-title"><app-icon name="camera" /> {{ appName }}</h1>
-      @if (store.status() === 'ready') {
-        <span class="app-status" [attr.data-state]="store.connection()" role="status" [attr.title]="statusTitle()">
-          <span class="dot" aria-hidden="true"></span>
-          <span class="status-label">{{ statusLabel() }}</span>
-        </span>
-      }
+      <h1 class="app-title">
+        <a routerLink="/" class="app-home"><app-icon name="camera" /> {{ appName }}</a>
+        @if (eventName(); as name) {
+          <span class="app-event">{{ name }}</span>
+        }
+      </h1>
+      <div class="app-header-end">
+        @if (showStatus()) {
+          <span class="app-status" [attr.data-state]="store.connection()" role="status" [attr.title]="statusTitle()">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="status-label">{{ statusLabel() }}</span>
+          </span>
+        }
+        @switch (access()) {
+          @case ('admin') {
+            <div class="admin-menu">
+              <button
+                type="button"
+                class="access access-admin"
+                aria-haspopup="menu"
+                [attr.aria-expanded]="menuOpen()"
+                aria-controls="admin-menu"
+                title="Admin menu"
+                (click)="toggleMenu($event)"
+              >
+                <app-icon name="shield" /> <span class="access-label">Admin</span> <app-icon name="chevron-down" />
+              </button>
+              @if (menuOpen()) {
+                <div id="admin-menu" class="menu" role="menu" (keydown)="onMenuKeydown($event)">
+                  <a role="menuitem" routerLink="/archive" (click)="closeMenu()"><app-icon name="archive" /> Photo archive</a>
+                  <a role="menuitem" routerLink="/settings" (click)="closeMenu()"><app-icon name="settings" /> App settings</a>
+                  <hr />
+                  <button type="button" role="menuitem" (click)="closeMenu(); lockAdmin()"><app-icon name="logout" /> Sign out of admin</button>
+                </div>
+              }
+            </div>
+          }
+          @case ('guest') {
+            <span class="access access-guest" title="Guest: this event is unlocked with its PIN">
+              <app-icon name="key" /> <span class="access-label">Guest</span>
+            </span>
+          }
+        }
+      </div>
     </header>
+
+    @if (events.admin()) {
+      <div class="admin-banner" role="status">
+        <app-icon name="shield" />
+        <span class="admin-banner-text">
+          <strong>Admin mode</strong>
+          <span class="admin-banner-detail"> · editing and deleting are enabled{{ adminUntilText() }}</span>
+        </span>
+        <button type="button" class="admin-banner-exit" (click)="lockAdmin()">Exit admin mode</button>
+      </div>
+    }
+
     <main class="app-main">
       <router-outlet />
     </main>
-    <footer class="app-footer">{{ appName }} {{ version }}</footer>
+
+    <footer class="app-footer">
+      @if (!events.admin()) {
+        <button type="button" class="footer-link" (click)="openAdmin()"><app-icon name="lock" /> Admin</button>
+        <span aria-hidden="true">·</span>
+      }
+      <span>{{ appName }} {{ version }}</span>
+    </footer>
+
+    <dialog #adminDialog class="admin-dialog" aria-label="Admin sign-in" (close)="adminOpen.set(false)">
+      @if (adminOpen()) {
+        <app-pin-prompt heading="Admin sign-in" hint="Enter the admin PIN." (unlocked)="onAdminUnlocked()" />
+        <button type="button" class="icon-button admin-close" (click)="adminDialog.close()" aria-label="Close">
+          <app-icon name="close" />
+        </button>
+      }
+    </dialog>
   `,
   styleUrl: './app.css',
+  host: {
+    '(document:click)': 'closeMenu()',
+    '(document:keydown.escape)': 'closeMenu()',
+  },
 })
 export class App {
   protected readonly store = inject(PhotoStore);
-  protected readonly appName = inject(PHOTOZ_CONFIG).appName;
+  protected readonly events = inject(EventStore);
+  private readonly api = inject(EventApi);
+  private readonly config = inject(PHOTOZ_CONFIG);
+  protected readonly appName = this.config.appName;
   /** Stamped into index.html at build time (see tools/build-deploy.sh). */
-  protected readonly version = readVersion(inject(DOCUMENT));
+  private readonly document = inject(DOCUMENT);
+  protected readonly version = readVersion(this.document);
+  private readonly adminDialog = viewChild.required<ElementRef<HTMLDialogElement>>('adminDialog');
+  protected readonly adminOpen = signal(false);
+  protected readonly menuOpen = signal(false);
+
+  protected readonly eventName = computed(() => {
+    const event = this.events.currentEvent();
+    return event ? eventTitle(event, this.config.timeZone) : null;
+  });
+  protected readonly showStatus = computed(() => this.events.currentEventId() !== null && this.store.status() === 'ready');
+
+  /** Admin wins; otherwise "guest" when the event in view is unlocked with its PIN. */
+  protected readonly access = computed<'admin' | 'guest' | null>(() => {
+    if (this.events.admin()) {
+      return 'admin';
+    }
+    return this.events.currentEvent()?.unlocked ? 'guest' : null;
+  });
+
+  protected readonly adminUntilText = computed(() => {
+    const until = this.events.adminExpiresAt();
+    if (!until) {
+      return '';
+    }
+    const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(until));
+    return ` until ${time}`;
+  });
 
   protected readonly statusLabel = computed(() => {
-    const count = this.store.photos().length;
+    const count = this.store.photos().filter((photo) => !photo.collageId).length;
     switch (this.store.connection()) {
       case 'reconnecting':
         return 'Reconnecting…';
@@ -45,6 +154,62 @@ export class App {
   protected readonly statusTitle = computed(() =>
     this.store.connection() === 'live' ? 'Live: new photos appear automatically' : this.statusLabel(),
   );
+
+  constructor() {
+    // When admin mode times out, fall back to guest access without a page reload.
+    effect((onCleanup) => {
+      const until = this.events.adminExpiresAt();
+      if (!until) {
+        return;
+      }
+      const timer = setTimeout(() => this.refreshAccess(), Math.max(0, Date.parse(until) - Date.now()) + 1000);
+      onCleanup(() => clearTimeout(timer));
+    });
+  }
+
+  protected toggleMenu(event: Event): void {
+    event.stopPropagation(); // the document click handler would close it again
+    this.menuOpen.update((open) => !open);
+    if (this.menuOpen()) {
+      setTimeout(() => this.document.querySelector<HTMLElement>('#admin-menu [role="menuitem"]')?.focus());
+    }
+  }
+
+  protected closeMenu(): void {
+    this.menuOpen.set(false);
+  }
+
+  /** Arrow keys move between menu items (standard menu keyboard behaviour). */
+  protected onMenuKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return;
+    }
+    event.preventDefault();
+    const items = Array.from(this.document.querySelectorAll<HTMLElement>('#admin-menu [role="menuitem"]'));
+    const index = items.indexOf(this.document.activeElement as HTMLElement);
+    const next = event.key === 'ArrowDown' ? index + 1 : index - 1;
+    items[(next + items.length) % items.length]?.focus();
+  }
+
+  protected openAdmin(): void {
+    this.adminOpen.set(true);
+    this.adminDialog().nativeElement.showModal?.();
+  }
+
+  protected onAdminUnlocked(): void {
+    this.adminDialog().nativeElement.close();
+    this.refreshAccess();
+  }
+
+  protected async lockAdmin(): Promise<void> {
+    await this.api.lockAdmin().catch(() => undefined);
+    this.refreshAccess();
+  }
+
+  private refreshAccess(): void {
+    void this.events.load();
+    void this.store.refresh();
+  }
 }
 
 export function readVersion(document: Document): string {

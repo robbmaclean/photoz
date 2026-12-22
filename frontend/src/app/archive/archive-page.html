@@ -1,0 +1,84 @@
+<section class="archive">
+  @if (events.loaded() && !events.admin()) {
+    <app-pin-prompt heading="Admin sign-in" hint="The photo archive is for the admin. Enter the admin PIN." (unlocked)="events.load()" />
+  } @else {
+  <h2 class="archive-title"><app-icon name="archive" /> Photo archive</h2>
+
+  @if (message()) {
+    <p class="message" role="status">{{ message() }}</p>
+  }
+
+  @if (!events.loaded()) {
+    @if (events.error()) {
+      <p class="muted" role="alert">We can't reach the gallery right now. Please try again in a moment.</p>
+    } @else {
+      <div class="spinner" role="status" aria-label="Loading events"></div>
+    }
+  } @else if (events.events().length === 0) {
+    <p class="muted">No events yet.</p>
+  } @else {
+    @for (group of years(); track group.year) {
+      <h3 class="year">{{ group.year }}</h3>
+      <ul class="events">
+        @for (row of group.events; track row.event.id) {
+          <li class="event">
+            @if (editingId() === row.event.id) {
+              <form class="edit" (submit)="save(row.event, $event)">
+                <label>
+                  Name
+                  <input type="text" maxlength="80" placeholder="e.g. Smith wedding" [value]="draftName()" (input)="draftName.set(value($event))" />
+                </label>
+                <label>
+                  Start
+                  <input type="datetime-local" required [value]="draftStart()" (input)="draftStart.set(value($event))" />
+                </label>
+                <label>
+                  End
+                  <input type="datetime-local" required [value]="draftEnd()" (input)="draftEnd.set(value($event))" />
+                </label>
+                <label>
+                  Event PIN
+                  <input type="text" inputmode="numeric" pattern="[0-9]{4,12}" maxlength="12" required [value]="draftPin()" (input)="draftPin.set(value($event))" />
+                </label>
+                <p class="muted tz">Times are Pacific time. Leave the name empty to show the season. Changing the PIN doesn't sign out guests who already unlocked the event.</p>
+                <div class="edit-actions">
+                  <button type="submit" class="button primary" [disabled]="busy()">Save</button>
+                  <button type="button" class="button" (click)="cancelEdit()">Cancel</button>
+                </div>
+              </form>
+            } @else {
+              <a class="event-link" [routerLink]="['/events', row.event.id]" [title]="row.tooltip">
+                @if (!row.event.unlocked) {
+                  <app-icon name="lock" class="event-lock" />
+                }
+                <span class="event-label">{{ row.label }}</span>
+                <span class="event-count">({{ photoCount(row.event) }})</span>
+                @if (row.isActive) {
+                  <span class="badge">Current</span>
+                }
+              </a>
+              @if (events.admin()) {
+                <span class="admin">
+                  <span class="pin" title="Event PIN">PIN {{ row.event.pin }}</span>
+                  <button type="button" class="icon-button" [disabled]="busy()" (click)="edit(row.event)" [attr.aria-label]="'Edit ' + row.label">
+                    <app-icon name="edit" />
+                  </button>
+                  <button type="button" class="icon-button danger" [disabled]="busy()" (click)="remove(row)" [attr.aria-label]="'Delete ' + row.label + ' and its photos'">
+                    <app-icon name="trash" />
+                  </button>
+                </span>
+              }
+            }
+          </li>
+        }
+      </ul>
+    }
+    @if (events.admin() && events.unassignedPhotoCount() > 0) {
+      <p class="muted">
+        {{ events.unassignedPhotoCount() }} photo(s) fall outside every event's start/end range after editing and are not shown.
+        Widen an event's range to include them.
+      </p>
+    }
+  }
+  }
+</section>

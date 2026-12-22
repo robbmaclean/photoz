@@ -1,7 +1,7 @@
 import { Photo } from '../app/photos/photo.model';
 
 /** Builds a Photo as returned by api/photos.php. */
-export function makePhoto(id: string, takenAt = '2026-12-18T20:00:00Z', revision = 'r1'): Photo {
+export function makePhoto(id: string, takenAt = '2026-12-18T20:00:00Z', revision = 'r1', extra: Partial<Photo> = {}): Photo {
   return {
     id,
     filename: id,
@@ -14,6 +14,9 @@ export function makePhoto(id: string, takenAt = '2026-12-18T20:00:00Z', revision
     height: 200,
     contentType: 'image/jpeg',
     revision,
+    originalIds: [],
+    collageId: null,
+    ...extra,
   };
 }
 

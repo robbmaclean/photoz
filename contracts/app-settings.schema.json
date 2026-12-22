@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/app-settings.schema.json",
+  "title": "AppSettings",
+  "description": "Response of GET/POST api/settings.php (admin only). POST accepts any subset of the editable fields plus a write-only \"adminPin\" (4-12 digits). Saved in dataDir/settings.json, overriding config.php/config.local.php. Mirrored by frontend/src/app/settings/settings.model.ts and Settings::current().",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["adminSessionMinutes", "eventSessionDays", "eventEndHour", "collageWindowSeconds", "newEventPin", "adminPinIsDefault"],
+  "properties": {
+    "adminSessionMinutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "Admin sign-ins end after this many minutes." },
+    "eventSessionDays": { "type": "integer", "minimum": 1, "maximum": 400, "description": "How long a guest (event PIN) unlock lasts." },
+    "eventEndHour": { "type": "integer", "minimum": 0, "maximum": 23, "description": "New events end at this hour the next morning (event time zone)." },
+    "collageWindowSeconds": { "type": "integer", "minimum": 0, "maximum": 600, "description": "Max seconds between a collage and its original shots." },
+    "newEventPin": { "type": "string", "pattern": "^([0-9]{4,12})?$", "description": "Fixed PIN for new events; empty = random." },
+    "adminPinIsDefault": { "type": "boolean", "description": "True while the public default admin PIN (1234) is in use." }
+  }
+}

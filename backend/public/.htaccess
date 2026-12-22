@@ -4,7 +4,8 @@
 # and rclone manage and may wipe). It:
 #   * serves the Angular single-page app with deep-link fallback,
 #   * exposes only the public API endpoints,
-#   * exposes only approved processed images from photobooth/, read-only,
+#   * never serves anything from photobooth/ directly: photos are PIN-protected and
+#     only reachable through api/image.php, api/thumbnail.php and api/download.php,
 #   * blocks everything else (configs, dotfiles, raw captures, scripts).
 
 Options -Indexes -MultiViews
@@ -35,13 +36,12 @@ RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 # Block hidden files and folders anywhere (e.g. .env, .git, .htaccess), except .well-known.
 RewriteRule (^|/)\.(?!well-known(/|$)) - [R=404,L]
 
-# Photobooth-App media: only plain JPEG/PNG files in processed_full/ are public.
-# rclone temporary uploads (*.partial), raw captures, configs, etc. all return 404.
-RewriteRule ^photobooth/media/processed_full/[A-Za-z0-9][^/]*\.(jpe?g|png)$ - [NC,L]
+# Photobooth-App media is never served directly (photos are PIN-protected and go through
+# the API). Everything under photobooth/ returns 404, even if someone knows the file URL.
 RewriteRule ^photobooth(/|$) - [R=404,L]
 
 # API: only the public endpoints are reachable.
-RewriteRule ^api/(photos|download|thumbnail)\.php$ - [L]
+RewriteRule ^api/(photos|events|locate|session|event|photo|settings|image|download|thumbnail)\.php$ - [L]
 RewriteRule ^api(/|$) - [R=404,L]
 
 # Real files (index.html, hashed JS/CSS bundles, favicon, robots.txt).
@@ -54,12 +54,11 @@ RewriteRule \.[A-Za-z0-9]{1,5}$ - [R=404,L]
 # Everything else is an Angular route.
 RewriteRule ^ index.html [L]
 
-# Never execute anything inside the synchronised media directory.
+# Defence in depth: never execute anything inside the synchronised media directory.
 <If "%{REQUEST_URI} =~ m#^/photobooth/#">
     SetHandler default-handler
     <IfModule mod_headers.c>
         Header set Content-Security-Policy "default-src 'none'; sandbox"
-        Header set Cache-Control "public, max-age=604800"
     </IfModule>
 </If>
 
