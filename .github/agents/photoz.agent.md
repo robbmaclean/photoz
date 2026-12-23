@@ -147,10 +147,12 @@ continue development (features, fixes, maintenance) without regressing anything 
     navigate to `/events/{slug}[/photo/{id}]?token=…`; `token_not_found` = "isn't available yet" with polling up to
     `deepLinkTimeoutMs`, `token_revoked` = "no longer valid").
   - `archive/archive-page.*` — events grouped by year (`12/12/2026+ Title (n photos)`, `Current` badge, lock icon
-    when not unlocked, native `title` tooltip with start/end/duration, links to `/events/{slug}`). Admin-only page: PIN
-    shown ("No PIN" for open events, "Sharing off" badge), shared `events/event-edit-form` (name, start, end in booth
-    time, web address = slug with a `<datalist>` of the event's aliases, PIN 4–12 digits or empty = open event,
-    "Enable event sharing" checkbox; `updateEvent(id, {…})` sends only changed `pin`/`slug`/`sharing`; emits the
+    when not unlocked, native `title` tooltip with start/end/duration, links to `/events/{slug}`). Admin-only page:
+    badges `PIN …` (+ "Sharing off") / `Public` / `Private`, shared `events/event-edit-form` (name, start, end in booth
+    time, web address = slug with a `<datalist>` of the event's aliases, **Event access** radio group
+    (`VISIBILITY_OPTIONS`: Public / PIN protected / Private with helper text); the PIN field (required, 4–12 digits)
+    and "Enable event sharing" checkbox only show under PIN protected; `updateEvent(id, {…})` sends only changed
+    `visibility`/`pin`/`slug`/`sharing`; emits the
     new `{id, slug}`), delete with `confirm()`. The same form opens
     in a dialog from the ✏️ button next to the event title in the app header (admin + gallery route only).
   - `settings/` — `settings-api.ts` + `settings-page` (admin-only App settings form; admin PIN is write-only;
@@ -297,9 +299,13 @@ continue development (features, fixes, maintenance) without regressing anything 
 - Public without PIN: `events.php` (only the current event + events this browser can access; admins get all with
   PINs and slug aliases; `pin` also for pin/share guests while sharing is on — never for anyone else),
   `locate.php`, `event.php?ref=` (id + canonical slug), `share.php {token}` (404 unknown / 410 revoked, separately
-  rate-limited by `PinGuard::forShareTokens`, which only counts malformed tokens; device sign-ins use `PinGuard::forDevices` — separate files so waiting guests on the booth's Wi-Fi can never lock the booth out). **Open events** (pin `''`, set by an admin clearing the PIN) are
-  viewable by everyone (`Access` level `open`); `events.php` returns `open` per event and the header shows no
-  Guest chip for them. An empty PIN never unlocks anything via `session.php`. Everything image-related returns 401
+  rate-limited by `PinGuard::forShareTokens`, which only counts malformed tokens; device sign-ins use `PinGuard::forDevices` — separate files so waiting guests on the booth's Wi-Fi can never lock the booth out).   **Event access** (`Event::visibility`, owner decision replacing "empty PIN = open event"):
+    `public` = viewable by everyone (`Access` level `open`, no guest state/chip); `pin` = PIN protected (guest PIN
+    sign-in, PIN required, `sharing` applies); `private` = guests can't browse (no PIN sign-in, tokens always
+    photo-scoped, photos.php 401 `private_event` → gallery "This event is private", photo-only guests see a grid of
+    their own photos and can share them). `Event::eventSharing()` = public || (pin && sharing) (Share Event, event
+    tokens, GallerySync `event_sharing_enabled`). Stored events without `visibility`: pin `''` → public, else pin.
+    `events.php` returns `visibility` per event. The stored PIN of a public/private event never unlocks anything via `session.php`. Everything image-related returns 401
   without access; image responses are `Cache-Control: private`.
 
 ### GallerySync (v3) — details in docs/gallerysync-integration.md

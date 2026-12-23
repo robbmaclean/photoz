@@ -59,7 +59,7 @@ decided and why.
 - Photo tokens: booth QR tokens (random, registered as `photo_share_token_hash`) and gallery-issued links. Event tokens: gallery only. Records are keyed by the first 16 hex digits of the SHA-256 and store the full hash; raw tokens are never stored.
 - Gallery-issued tokens are `HMAC-SHA256(server secret, kind|target|epoch)` (256 bits, base64url): repeated Share clicks return the same link without storing plaintext; revocation marks records revoked and bumps the epoch, so the next link is different. Revoked records are never reactivated.
 - `POST api/share.php {"token"}` resolves the token (the token decides event and photo, not the URL), adds `[tokenId, expiry, authGeneration]` to the signed cookie and answers `access: event|photo|none`. The frontend lands on `/events/{slug}/photo/{id}?token=…` and keeps the token in the URL (bookmarks). A hidden component's token opens its collage.
-- Access per request: admin › open event › PIN grant with the event's current auth generation › token grant (not revoked, generation matches, token's event) → event-wide if sharing is on, otherwise photo-scoped (the photo + capture job / collage group).
+- Access per request: admin › public event › PIN grant (PIN-protected events only) with the event's current auth generation › token grant (not revoked, generation matches, token's event) → event-wide if `Event::eventSharing()` (PIN protected + sharing on), otherwise photo-scoped (the photo + capture job / collage group). Private events (Event access = Private) never grant event-wide guest access.
 - PIN change (edit form or revocation dialog) increments `authGeneration`: every PIN, share and photo grant of that event ends; admins and other events are unaffected; a still-valid token establishes a fresh grant.
 - Offline revocation rule: a booth token arriving after "revoke all photo tokens of this event" (time R) is registered only if the item was first received after R and has a trusted capture time after R; after a per-photo revocation no new booth token is accepted for that photo. Rejections are reported as `share_token.status = rejected`; the photo is archived anyway.
 
@@ -88,7 +88,7 @@ decided and why.
 | Video media | Rejected with `415 unsupported_media_type` (stays on the booth) | Viewer/thumbnails are image-only; can be added later. |
 | `GET /media/{id}` for deleted items | `200 {"status": "deleted"}`; unknown or other device's items `404` | Clear reconciliation without leaking other devices' ids. |
 | Unregistered vs revoked token | `404 token_not_found` vs `410 token_revoked` | Guests waiting for an offline upload need "not yet", revoked links need "no longer valid". Reveals only that a revoked link once existed. |
-| Event integration settings | `{"event_sharing_enabled": bool}` | Small and extensible; nothing speculative. |
+| Event integration settings | `{"event_sharing_enabled": bool}` (effective value: true for public events and PIN-protected events with sharing on, false for private events) | Small and extensible; nothing speculative. |
 | Share rate limiting | Only malformed tokens are counted (`shareAttemptsPerIp`), no global lockout; booth sign-in failures use a separate counter (`device-auth-attempts.json`) | Tokens are unguessable; whole parties behind the booth's Wi-Fi poll QR links while waiting and must never block the booth's uploads. |
 | Session fixation | Stateless signed cookie (no server session id) | Nothing to fixate; grants carry provenance and generation. |
 

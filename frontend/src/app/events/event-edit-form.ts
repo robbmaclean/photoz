@@ -165,7 +165,7 @@ export function normalizeSlug(value: string): string {
       cursor: pointer;
     }
     .option.selected {
-      border-color: var(--accent, currentColor);
+      border-color: var(--focus);
     }
     .option input {
       flex: none;

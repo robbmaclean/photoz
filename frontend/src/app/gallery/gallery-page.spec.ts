@@ -5,7 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from '../app.routes';
 import { PhotoApi, PhotoApiError } from '../photos/photo-api';
 import { EventApi, EventApiError } from '../events/event-api';
-import { EventListResponse, EventRef } from '../events/event.model';
+import { EventListResponse, EventRef, EventVisibility } from '../events/event.model';
 import { PhotoStore } from '../photos/photo-store';
 import { Photo, PhotoFile } from '../photos/photo.model';
 import { DEFAULT_PHOTOZ_CONFIG, PHOTOZ_CONFIG } from '../photoz.config';
@@ -24,6 +24,7 @@ describe('GalleryPage', () => {
   let revokePhoto: ReturnType<typeof vi.fn>;
   let writeText: ReturnType<typeof vi.fn>;
   let admin = false;
+  let visibility: EventVisibility = 'pin';
   const eventList = (): EventListResponse => ({
     activeEventId: 1,
     admin,
@@ -41,7 +42,7 @@ describe('GalleryPage', () => {
         firstPhotoAt: null,
         lastPhotoAt: null,
         unlocked: !locked,
-        visibility: 'pin',
+        visibility,
         sharing: true,
         access: admin ? 'admin' : locked ? 'none' : 'pin',
       },
@@ -58,6 +59,7 @@ describe('GalleryPage', () => {
     failNext = false;
     locked = false;
     admin = false;
+    visibility = 'pin';
     deletePhoto = vi.fn().mockResolvedValue({ deletedPhotos: 1 });
     openShare = vi.fn(async (): Promise<ShareOpenResponse> => ({ type: 'photo', eventId: 1, slug: 'party', photoId: 'newer.jpg', access: 'event' }));
     sharePhoto = vi.fn().mockResolvedValue({ token: 's'.repeat(43), url: `events/party/photo/newer.jpg?token=${'s'.repeat(43)}` });
@@ -82,7 +84,7 @@ describe('GalleryPage', () => {
                 throw new PhotoApiError('missing', 404);
               }
               if (locked) {
-                throw new PhotoApiError('locked', 401);
+                throw new PhotoApiError('locked', 401, visibility === 'private' ? 'private_event' : 'locked');
               }
               if (failNext) {
                 failNext = false;
@@ -444,6 +446,27 @@ describe('GalleryPage', () => {
     await settle(harness);
     expect(path()).toBe('/events/party/photo/newer.jpg');
     expect(viewerImage(harness)?.getAttribute('src')).toContain('newer.jpg');
+  });
+
+  it('private events show guests their own photos without a PIN prompt', async () => {
+    visibility = 'private';
+    restricted = true;
+    serverPhotos = [makePhoto('newer.jpg', '2026-12-18T20:00:00Z')];
+    const harness = await render('/events/party');
+    await settle(harness);
+
+    expect(el(harness).querySelector('app-pin-prompt')).toBeNull();
+    expect(el(harness).querySelectorAll('.tile')).toHaveLength(1);
+    expect(el(harness).querySelector('.private-note')?.textContent).toContain('This event is private');
+  });
+
+  it('private events explain how to see your photos instead of asking for a PIN', async () => {
+    visibility = 'private';
+    locked = true;
+    const harness = await render('/events/party');
+
+    expect(el(harness).querySelector('app-pin-prompt')).toBeNull();
+    expect(el(harness).textContent).toContain('This event is private');
   });
 
   it('copies a share link for the photo shown', async () => {
