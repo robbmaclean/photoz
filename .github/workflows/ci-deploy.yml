@@ -8,11 +8,11 @@
 # Version: GitVersion (GitVersion.yml) from tags + Conventional Commits messages. Nothing in the code
 # holds a version; it is stamped into index.html during the build.
 #
-# Each target is a GitHub Environment (Settings -> Environments) with the SAME secret names, so
+# Each target is a GitHub Environment (Settings -> Environments) with the SAME names, so
 # staging and production are configured independently (see README "Automated deployment"):
-#   secrets:   SFTP_HOST, SFTP_USERNAME, SFTP_KNOWN_HOSTS, SFTP_REMOTE_PATH,
-#              and SFTP_PASSWORD or SFTP_PRIVATE_KEY
-#   variables: SITE_URL (public address checked after the deploy) - optional, defaults to
+#   secrets:   SFTP_USERNAME, and SFTP_PASSWORD (or SFTP_PRIVATE_KEY for key-based login)
+#   variables: SFTP_HOST, SFTP_KNOWN_HOSTS, SFTP_REMOTE_PATH (required)
+#              SITE_URL (public address checked after the deploy) - optional, defaults to
 #              https://photoz.robbmaclean.com (production) / https://staging.photoz.robbmaclean.com (staging)
 #              STORAGE_PREFIX (optional) - names of the app's data folders next to the site folder,
 #              default "photoz" (production) / "photoz-staging" (staging); staging may never use "photoz"
@@ -192,19 +192,21 @@ jobs:
 
       - name: Upload to DreamHost via SFTP
         env:
-          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          # Variables: not sensitive (visible in the GitHub UI).
+          SFTP_HOST: ${{ vars.SFTP_HOST }}
+          SFTP_KNOWN_HOSTS: ${{ vars.SFTP_KNOWN_HOSTS }}
+          SFTP_REMOTE_PATH: ${{ vars.SFTP_REMOTE_PATH }}
+          # Secrets: the login.
           SFTP_USERNAME: ${{ secrets.SFTP_USERNAME }}
-          SFTP_KNOWN_HOSTS: ${{ secrets.SFTP_KNOWN_HOSTS }}
           SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
           SFTP_PRIVATE_KEY: ${{ secrets.SFTP_PRIVATE_KEY }}
-          # Secret per environment; the old repository/environment variable still works as a fallback.
-          SFTP_REMOTE_PATH: ${{ secrets.SFTP_REMOTE_PATH || vars.SFTP_REMOTE_PATH }}
           PREFIX: ${{ steps.target.outputs.storage_prefix }}
         run: |
           set -eu
-          for name in SFTP_HOST SFTP_USERNAME SFTP_KNOWN_HOSTS SFTP_REMOTE_PATH; do
-            if [ -z "$(printenv "$name" || true)" ]; then echo "Missing secret $name in the '$TARGET' environment" >&2; exit 1; fi
+          for name in SFTP_HOST SFTP_KNOWN_HOSTS SFTP_REMOTE_PATH; do
+            if [ -z "$(printenv "$name" || true)" ]; then echo "Missing variable $name in the '$TARGET' environment" >&2; exit 1; fi
           done
+          if [ -z "$SFTP_USERNAME" ]; then echo "Missing secret SFTP_USERNAME in the '$TARGET' environment" >&2; exit 1; fi
           if [ -z "$SFTP_PASSWORD" ] && [ -z "$SFTP_PRIVATE_KEY" ]; then
             echo "Set either SFTP_PASSWORD or SFTP_PRIVATE_KEY in the '$TARGET' environment" >&2; exit 1
           fi
