@@ -43,7 +43,7 @@ JAR=/tmp/smoke-cookies
 rm -f "$JAR"
 events=$(curl -s "$BASE_URL/api/events.php")
 check "event list" yes "$(echo "$events" | grep -q '"activeEventId"' && echo yes || echo no)"
-check "event PINs hidden from visitors" no "$(echo "$events" | grep -q '"pin"' && echo yes || echo no)"
+check "event PINs hidden from visitors" no "$(echo "$events" | grep -q '"pin":' && echo yes || echo no)"
 # First (newest) event that has photos.
 event_id=$(echo "$events" | php -r 'foreach (json_decode(stream_get_contents(STDIN), true)["events"] ?? [] as $e) { if ($e["photoCount"] > 0) { echo $e["id"]; break; } }')
 check "photo list needs an event" 400 "$(status "$BASE_URL/api/photos.php")"
