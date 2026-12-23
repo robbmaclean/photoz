@@ -21,7 +21,7 @@ describe('ArchivePage', () => {
       firstPhotoAt: '2026-12-13T03:00:00Z',
       lastPhotoAt: '2026-12-13T09:30:00Z',
       unlocked: true,
-      open: false,
+      visibility: 'pin',
       pin: '4821',
     },
     {
@@ -36,8 +36,23 @@ describe('ArchivePage', () => {
       firstPhotoAt: '2025-08-22T02:00:00Z',
       lastPhotoAt: '2025-08-22T05:00:00Z',
       unlocked: true,
-      open: true,
+      visibility: 'public',
       pin: '',
+    },
+    {
+      id: 2,
+      name: 'Gala',
+      slug: 'gala',
+      sharing: true,
+      access: 'admin',
+      start: '2025-06-01T02:00:00Z',
+      end: '2025-06-01T05:00:00Z',
+      photoCount: 1,
+      firstPhotoAt: '2025-06-01T02:00:00Z',
+      lastPhotoAt: '2025-06-01T05:00:00Z',
+      unlocked: true,
+      visibility: 'private',
+      pin: '5555',
     },
   ];
 
@@ -97,7 +112,9 @@ describe('ArchivePage', () => {
     const page = await render();
 
     expect(page.textContent).toContain('PIN 4821');
-    expect(page.textContent).toContain('No PIN');
+    expect(page.textContent).toContain('Public');
+    expect(page.textContent).toContain('Private');
+    expect(page.textContent).not.toContain('PIN 5555');
     page.querySelector<HTMLButtonElement>('button[aria-label^="Delete 12/12/2026"]')?.click();
     await vi.waitFor(() => expect(deleteEvent).toHaveBeenCalledWith(3));
     expect(confirm.mock.calls[0]?.[0]).toContain('12 photos');

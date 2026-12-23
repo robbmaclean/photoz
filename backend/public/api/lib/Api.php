@@ -8,9 +8,10 @@ namespace Photoz;
  * Endpoint logic for the browser API. Each method maps a Request to a Response; the thin files in
  * api/*.php only build the Request and send the result. (The photo booth API is GallerySyncApi.)
  *
- * Access model (see Access): every photo belongs to an event; viewing an event's photos needs the
- * event PIN, an event-wide share link (when event sharing is enabled), or the admin PIN. Photo share
- * links always grant access to the linked photo and the photos shown with it. Editing, deleting and
+ * Access model (see Access): every photo belongs to an event; each event is public (anyone with the
+ * link), PIN-protected (event PIN, an event-wide share link when event sharing is enabled, or the
+ * admin PIN) or private (only admins browse it). Photo share links always grant access to the linked
+ * photo and the photos shown with it. Editing, deleting and
  * revoking need the admin PIN. Every check runs on the server for every request.
  */
 final class Api
@@ -42,10 +43,14 @@ final class Api
         $access = new Access($session, $catalog, $request->time());
         $admin = $access->isAdmin();
 
-        $active = $catalog->activeEvent()?->id;
+        $active = $catalog->activeEvent($request->time())?->id;
         // Guests only learn about the current event and the events they have access to; the archive is for admins.
+        // Ended events without photos (everything deleted) are hidden from everyone.
         $items = [];
         foreach ($catalog->events as $event) {
+            if ($catalog->isHidden($event, $request->time())) {
+                continue;
+            }
             $level = $access->eventAccess($event);
             if (!$admin && $event->id !== $active && $level === 'none') {
                 continue;
@@ -90,7 +95,9 @@ final class Api
         if ($restricted) {
             $allowed = array_flip($access->photoKeys($event));
             if ($allowed === []) {
-                return Response::error(401, 'locked', 'Enter the PIN to see these photos.');
+                return $event->visibility === Event::PRIVATE
+                    ? Response::error(401, 'private_event', 'This event is private. Scan the QR code of your photo to see it.')
+                    : Response::error(401, 'locked', 'Enter the PIN to see these photos.');
             }
             $photos = array_values(array_filter($photos, static fn (Photo $p): bool => isset($allowed[$p->id])));
         }
@@ -231,7 +238,8 @@ final class Api
                 return true;
             }
             $event = $this->events->find((int) $eventId);
-            if ($event === null || $event->pin === '' || !hash_equals($event->pin, $pin)) {
+            // Only PIN-protected events accept guest PINs (a stored PIN of a public/private event never unlocks).
+            if ($event === null || $event->visibility !== Event::PIN || $event->pin === '' || !hash_equals($event->pin, $pin)) {
                 return false;
             }
             // Guest sign-ins don't expire in practice (eventSessionDays, default 400 = browser cookie limit),
@@ -271,7 +279,7 @@ final class Api
 
     /**
      * GET  api/event.php?ref={id|slug|old slug} — resolves an event URL: {"id", "slug"} (public; the slug is in the URL).
-     * POST api/event.php {"id": 5, "action": "update", "name", "start", "end", "pin"?, "slug"?, "sharing"?}
+     * POST api/event.php {"id": 5, "action": "update", "name", "start", "end", "visibility"?, "pin"?, "slug"?, "sharing"?}
      * POST api/event.php {"id": 5, "action": "delete"} — deletes the event and its photos.
      * POST is admin only.
      */
@@ -330,10 +338,13 @@ final class Api
         if ($name === null || mb_strlen($name) > 80 || $start === null || $end === null || $end <= $start) {
             return Response::error(400, 'invalid_request', 'Name must be at most 80 characters and the end must be after the start.');
         }
+        $visibility = $data['visibility'] ?? null;
+        if ($visibility !== null && !in_array($visibility, Event::VISIBILITIES, true)) {
+            return Response::error(400, 'invalid_request', 'visibility must be public, pin or private.');
+        }
         $pin = $data['pin'] ?? null;
-        // An empty PIN makes the event open: anyone with the link can see it.
-        if ($pin !== null && !$this->validEventPin($pin, true)) {
-            return Response::error(400, 'invalid_request', 'The event PIN must be empty or 4 to 12 digits and differ from the admin PIN.');
+        if ($pin !== null && !$this->validEventPin($pin)) {
+            return Response::error(400, 'invalid_request', 'The event PIN must be 4 to 12 digits and differ from the admin PIN.');
         }
         $slug = $data['slug'] ?? null;
         if ($slug !== null && !is_string($slug)) {
@@ -344,7 +355,7 @@ final class Api
             return Response::error(400, 'invalid_request', 'sharing must be true or false.');
         }
         try {
-            $event = $this->events->update($id, $name, $start, $end, $pin, $slug === null ? null : Slugs::normalize($slug), $sharing);
+            $event = $this->events->update($id, $name, $start, $end, $pin, $slug === null ? null : Slugs::normalize($slug), $sharing, $visibility);
         } catch (\InvalidArgumentException $e) {
             return Response::error(400, 'invalid_request', $e->getMessage());
         }
@@ -602,12 +613,12 @@ final class Api
             'firstPhotoAt' => $photos === [] ? null : self::iso($photos[array_key_last($photos)]->modifiedAt),
             'lastPhotoAt' => $photos === [] ? null : self::iso($photos[0]->modifiedAt),
             'unlocked' => in_array($level, ['admin', 'open', 'pin', 'share'], true),
-            'open' => $event->pin === '',
+            'visibility' => $event->visibility,
             'sharing' => $event->sharing,
             'access' => $level,
         ];
-        // The PIN is for admins, and for guests with event-wide access while event sharing is enabled.
-        if ($admin || ($event->sharing && in_array($level, ['pin', 'share'], true))) {
+        // The PIN is for admins, and for guests with event-wide access to a PIN-protected event while event sharing is enabled.
+        if ($admin || ($event->visibility === Event::PIN && $event->sharing && in_array($level, ['pin', 'share'], true))) {
             $item['pin'] = $event->pin;
         }
         if ($admin) {
@@ -692,7 +703,7 @@ final class Api
             if (!$access->canViewEvent($event)) {
                 return Response::error(403, 'forbidden', 'You need access to this event to share it.');
             }
-            if (!$event->sharing) {
+            if (!$event->eventSharing()) {
                 return Response::error(403, 'sharing_disabled', 'Sharing is turned off for this event.');
             }
             $token = $this->events->issueToken('event', (string) $event->id, $event->id, $secret, $now);
@@ -740,7 +751,7 @@ final class Api
             return Response::error(404, 'event_not_found', 'This event does not exist.');
         }
         $pin = $data['pin'] ?? '';
-        if (!is_string($pin) || ($pin !== '' && !$this->validEventPin($pin, false))) {
+        if (!is_string($pin) || ($pin !== '' && !$this->validEventPin($pin))) {
             return Response::error(400, 'invalid_request', 'The new PIN must be 4 to 12 digits and differ from the admin PIN.');
         }
         $keys = array_map(static fn (Photo $p): string => $p->id, $catalog->photos($event->id));
@@ -749,13 +760,13 @@ final class Api
         return Response::json(200, ['id' => $event->id, 'pinChanged' => $updated !== null && $updated->pin !== $event->pin], ['Cache-Control' => 'no-store']);
     }
 
-    private function validEventPin(mixed $pin, bool $allowEmpty): bool
+    private function validEventPin(mixed $pin): bool
     {
         if (!is_string($pin) || $pin === $this->config->adminPin) {
             return false;
         }
 
-        return ($allowEmpty && $pin === '') || (bool) preg_match('/^\d{4,12}$/', $pin);
+        return (bool) preg_match('/^\d{4,12}$/', $pin);
     }
 
     /** @return \Closure(Photo): void deletes a validated photo file directly inside mediaDir only */

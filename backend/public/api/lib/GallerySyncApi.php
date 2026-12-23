@@ -239,7 +239,7 @@ final class GallerySyncApi
             'name' => $event->displayName($this->config->timeZone),
             'slug' => $event->slug,
             // Small and extensible; devices must ignore settings they don't know.
-            'settings' => ['event_sharing_enabled' => $event->sharing],
+            'settings' => ['event_sharing_enabled' => $event->eventSharing()],
         ];
     }
 

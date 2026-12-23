@@ -73,6 +73,7 @@ export interface ApiErrorResponse {
       | 'token_not_found'
       | 'token_revoked'
       | 'sharing_disabled'
+      | 'private_event'
       | 'device_not_found'
       | 'unauthorized'
       | 'rate_limited'

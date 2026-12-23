@@ -37,10 +37,20 @@
               </a>
               @if (events.admin()) {
                 <span class="admin">
-                  @if (!row.event.sharing) {
-                    <span class="pin" title="Event sharing is off: share links only show the shared photo">Sharing off</span>
+                  @switch (row.event.visibility) {
+                    @case ('public') {
+                      <span class="pin" title="Public: anyone with the link can see this event">Public</span>
+                    }
+                    @case ('private') {
+                      <span class="pin" title="Private: guests only see their own photos through QR codes and share links">Private</span>
+                    }
+                    @default {
+                      @if (!row.event.sharing) {
+                        <span class="pin" title="Event sharing is off: share links only show the shared photo">Sharing off</span>
+                      }
+                      <span class="pin" title="PIN protected: guests need this PIN to see the event">PIN {{ row.event.pin }}</span>
+                    }
                   }
-                  <span class="pin" [title]="row.event.open ? 'No PIN: anyone with the link can view this event' : 'Event PIN'">{{ row.event.open ? 'No PIN' : 'PIN ' + row.event.pin }}</span>
                   <button type="button" class="icon-button" [disabled]="busy()" (click)="edit(row.event)" [attr.aria-label]="'Edit ' + row.label">
                     <app-icon name="edit" />
                   </button>

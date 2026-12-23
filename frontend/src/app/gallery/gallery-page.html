@@ -34,6 +34,13 @@
         <app-pin-prompt [eventId]="eventId()" heading="These photos are private" (unlocked)="onUnlocked()" />
       </div>
     }
+    @case ('private') {
+      <div class="state">
+        <app-icon name="lock" class="state-icon" />
+        <h2>This event is private</h2>
+        <p>Scan the QR code shown with your photo at the photo booth, or open a share link, to see your photos.</p>
+      </div>
+    }
     @case ('not-found') {
       <div class="state" role="alert">
         <h2>This event doesn't exist</h2>
@@ -42,7 +49,7 @@
       </div>
     }
     @default {
-      @if (store.restricted()) {
+      @if (store.restricted() && !privateEvent()) {
         <!-- Photo-only access (photo share link while event sharing is off): the rest of the event needs the PIN. -->
         <div class="state">
           <app-pin-prompt [eventId]="eventId()" heading="Enter the PIN to see all photos" hint="A photo was shared with you. Ask the host for this event’s PIN to see the others." (unlocked)="onUnlocked()" />
@@ -61,6 +68,9 @@
           <p>Strike a pose at the photo booth — new photos will appear here automatically.</p>
         </div>
       } @else {
+        @if (store.restricted()) {
+          <p class="private-note"><app-icon name="lock" /> This event is private. You can see the photos that were shared with you.</p>
+        }
         <ul class="grid" #grid aria-label="Photos, newest first">
           @for (photo of visiblePhotos(); track photo.id) {
             <li class="tile" [attr.data-id]="photo.id" [style.--ar]="photo.width / photo.height">

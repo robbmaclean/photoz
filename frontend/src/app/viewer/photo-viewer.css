@@ -313,6 +313,27 @@
   outline-offset: 2px;
 }
 
+.version-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: radial-gradient(circle, rgb(0 0 0 / 65%) 0 1rem, transparent 1.05rem);
+  cursor: pointer;
+}
+
+.version-close:hover,
+.version-close:focus-visible {
+  background: radial-gradient(circle, rgb(0 0 0 / 85%) 0 1.1rem, transparent 1.15rem);
+}
+
 .version-label {
   position: absolute;
   left: 4px;

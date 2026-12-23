@@ -444,25 +444,50 @@ final class ApiTest extends TestCase
         $this->assertSame(200, $this->post('session', ['pin' => '2468', 'eventId' => 1], ip: '10.9.9.9')->status);
     }
 
-    public function testAnEventWithoutAPinIsOpenToEveryone(): void
+    public function testAPublicEventIsOpenToEveryone(): void
     {
         $this->addImage('a.jpg');
         $this->get('listEvents');
         $cookie = $this->unlock('1234');
         $base = ['id' => 1, 'action' => 'update', 'name' => '', 'start' => '2023-11-14T00:00:00Z', 'end' => '2023-11-15T00:00:00Z'];
+        $pin = $this->json($this->get('listEvents', cookie: $cookie))['events'][0]['pin'];
 
-        $this->assertSame(200, $this->post('changeEvent', ['pin' => ''] + $base, $cookie)->status);
+        $this->assertSame('pin', $this->json($this->get('listEvents'))['events'][0]['visibility'], 'new events are PIN-protected');
+        $this->assertSame(400, $this->post('changeEvent', ['pin' => ''] + $base, $cookie)->status, 'an empty PIN is no longer allowed');
+        $this->assertSame(400, $this->post('changeEvent', ['visibility' => 'open'] + $base, $cookie)->status);
+        $this->assertSame(200, $this->post('changeEvent', ['visibility' => 'public'] + $base, $cookie)->status);
 
         $event = $this->json($this->get('listEvents'))['events'][0];
-        $this->assertTrue($event['open']);
+        $this->assertSame('public', $event['visibility']);
+        $this->assertSame('open', $event['access']);
         $this->assertTrue($event['unlocked']);
+        $this->assertArrayNotHasKey('pin', $event);
         $this->assertSame(200, $this->get('listPhotos', ['event' => '1'])->status);
         $this->assertSame(200, $this->get('image', ['photo' => 'a.jpg'])->status);
-        $this->assertSame(400, $this->post('session', ['pin' => '', 'eventId' => 1], ip: '10.9.9.9')->status, 'an empty PIN never unlocks');
+        $this->assertSame(403, $this->post('session', ['pin' => $pin, 'eventId' => 1], ip: '10.9.9.9')->status, 'the stored PIN of a public event never signs in');
 
-        $this->assertSame(200, $this->post('changeEvent', ['pin' => '2468'] + $base, $cookie)->status);
-        $this->assertFalse($this->json($this->get('listEvents'))['events'][0]['open']);
-        $this->assertSame(401, $this->get('listPhotos', ['event' => '1'])->status, 'setting a PIN locks it again');
+        $this->assertSame(200, $this->post('changeEvent', ['visibility' => 'pin'] + $base, $cookie)->status, 'the stored PIN is kept');
+        $this->assertSame('pin', $this->json($this->get('listEvents'))['events'][0]['visibility']);
+        $this->assertSame(401, $this->get('listPhotos', ['event' => '1'])->status, 'PIN protection locks it again');
+    }
+
+    public function testEventsWithoutAPinFromOlderVersionsArePublicAndNeedAPinToBeProtected(): void
+    {
+        $this->addImage('a.jpg');
+        $this->get('listEvents');
+        $file = $this->root . '/data/events.json';
+        $data = json_decode((string) file_get_contents($file), true);
+        $data['events'][0]['pin'] = '';
+        unset($data['events'][0]['visibility']);
+        file_put_contents($file, json_encode($data));
+        $cookie = $this->unlock('1234');
+        $base = ['id' => 1, 'action' => 'update', 'name' => '', 'start' => '2023-11-14T00:00:00Z', 'end' => '2023-11-15T00:00:00Z'];
+
+        $this->assertSame('public', $this->json($this->get('listEvents'))['events'][0]['visibility']);
+        $this->assertSame(400, $this->post('changeEvent', ['visibility' => 'pin'] + $base, $cookie)->status, 'a PIN-protected event needs a PIN');
+        $this->assertSame(200, $this->post('changeEvent', ['visibility' => 'private'] + $base, $cookie)->status, 'private events need no PIN');
+        $this->assertSame(200, $this->post('changeEvent', ['visibility' => 'pin', 'pin' => '2468'] + $base, $cookie)->status);
+        $this->assertSame(200, $this->post('session', ['pin' => '2468', 'eventId' => 1], ip: '10.9.9.9')->status);
     }
 
     public function testCollagesListTheirOriginals(): void
@@ -504,6 +529,32 @@ final class ApiTest extends TestCase
 
         $this->addImage('single.jpg', 1_700_000_900, 64, 48); // re-uploaded by sync
         $this->assertSame([], $this->json($this->get('listPhotos', ['event' => '1'], $cookie))['photos']);
+    }
+
+    public function testEndedEventsWithoutPhotosAreHiddenAndNeverCurrent(): void
+    {
+        $this->addImage('old.jpg', 1_700_000_000);
+        $this->addImage('test.jpg', 1_700_500_000);
+        $cookie = $this->unlock('1234');
+        $this->get('listEvents');
+
+        $this->assertSame(['deletedPhotos' => 1], $this->json($this->post('changePhoto', ['photo' => 'test.jpg', 'action' => 'delete'], $cookie)));
+
+        foreach ([null, $cookie] as $who) {
+            $events = $this->json($this->get('listEvents', cookie: $who));
+            $this->assertSame([1], array_column($events['events'], 'id'), 'the emptied, ended event is hidden');
+            $this->assertSame(1, $events['activeEventId']);
+        }
+        $this->assertSame(200, $this->get('listPhotos', ['event' => '2'], $cookie)->status, 'the definition is kept');
+
+        // An emptied event that is still running stays the current event.
+        $this->addImage('now.jpg', $this->now - 120);
+        $this->get('listEvents');
+        $this->post('changePhoto', ['photo' => 'now.jpg', 'action' => 'delete'], $cookie);
+        $events = $this->json($this->get('listEvents', cookie: $cookie));
+        $this->assertSame([3, 1], array_column($events['events'], 'id'));
+        $this->assertSame(3, $events['activeEventId']);
+        $this->assertSame(0, $events['events'][0]['photoCount']);
     }
 
     public function testSettingsAreAdminOnlyAndValidated(): void

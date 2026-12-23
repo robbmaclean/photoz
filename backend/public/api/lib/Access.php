@@ -8,14 +8,15 @@ namespace Photoz;
  * Server-side authorization for one request. Access levels for an event:
  *
  *   admin  admin PIN (everything)
- *   open   the event has no PIN
- *   pin    the browser signed in with the event's current PIN
- *   share  a share link of this event was opened and event sharing is enabled (event-wide)
- *   photo  only photo share links (the linked photo, its revisions, originals and collage parts)
+ *   open   the event is public
+ *   pin    the browser signed in with the current PIN of a PIN-protected event
+ *   share  a share link of a PIN-protected event with event sharing enabled (or of a public event)
+ *   photo  only photo share links (the linked photo, its revisions, originals and collage parts);
+ *          always the case for share links of private events
  *   none
  *
- * Every check is evaluated against the current state, so disabling sharing, revoking tokens or
- * changing the PIN (auth generation) takes effect immediately for existing sessions.
+ * Every check is evaluated against the current state, so changing the visibility, disabling sharing,
+ * revoking tokens or changing the PIN (auth generation) takes effect immediately for existing sessions.
  */
 final class Access
 {
@@ -40,10 +41,10 @@ final class Access
         if ($this->isAdmin()) {
             return 'admin';
         }
-        if ($event->pin === '') {
+        if ($event->visibility === Event::PUBLIC) {
             return 'open';
         }
-        if ($this->session->hasPinGrant($event->id, $event->authGeneration, $this->now)) {
+        if ($event->visibility === Event::PIN && $this->session->hasPinGrant($event->id, $event->authGeneration, $this->now)) {
             return 'pin';
         }
         $photo = false;
@@ -51,7 +52,7 @@ final class Access
             if ($token['eventId'] !== $event->id) {
                 continue;
             }
-            if ($event->sharing) {
+            if ($event->eventSharing()) {
                 return 'share';
             }
             $photo = $photo || ($token['record']['type'] ?? '') === 'photo';
@@ -100,7 +101,7 @@ final class Access
         $ids = [];
         foreach ($this->catalog?->events ?? [] as $event) {
             $guest = new self(new Session(0, $this->session->events, $this->session->tokens), $this->catalog, $this->now);
-            if ($event->pin !== '' && in_array($guest->eventAccess($event), ['pin', 'share'], true)) {
+            if (in_array($guest->eventAccess($event), ['pin', 'share'], true)) {
                 $ids[] = $event->id;
             }
         }

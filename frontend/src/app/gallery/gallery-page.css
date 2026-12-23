@@ -100,6 +100,17 @@
   font-size: 2rem;
 }
 
+.private-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0.5rem 1rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
 .sentinel {
   height: 1px;
 }

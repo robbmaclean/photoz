@@ -105,14 +105,15 @@ final class EventStore
     }
 
     /**
-     * Changes an event. $pin null = unchanged ('' = open event); a changed PIN signs out every guest of
-     * the event (auth generation). $slug null = unchanged; a new slug is added to the permanent aliases.
+     * Changes an event. $pin null = unchanged; a changed PIN signs out every guest of the event (auth
+     * generation). $visibility/$sharing null = unchanged; a PIN-protected event must have a PIN.
+     * $slug null = unchanged; a new slug is added to the permanent aliases.
      *
-     * @throws \InvalidArgumentException when the slug is invalid or belongs to another event
+     * @throws \InvalidArgumentException when the slug is invalid or belongs to another event, or a PIN is missing
      */
-    public function update(int $id, string $name, int $start, int $end, ?string $pin = null, ?string $slug = null, ?bool $sharing = null): ?Event
+    public function update(int $id, string $name, int $start, int $end, ?string $pin = null, ?string $slug = null, ?bool $sharing = null, ?string $visibility = null): ?Event
     {
-        return $this->file->update(function (array $data) use ($id, $name, $start, $end, $pin, $slug, $sharing): array {
+        return $this->file->update(function (array $data) use ($id, $name, $start, $end, $pin, $slug, $sharing, $visibility): array {
             $data = $this->normalize($data);
             $index = $this->eventIndex($data, $id);
             if ($index === null) {
@@ -126,6 +127,12 @@ final class EventStore
             }
             if ($sharing !== null) {
                 $changes['sharing'] = $sharing;
+            }
+            if ($visibility !== null) {
+                $changes['visibility'] = $visibility;
+            }
+            if (($visibility ?? $event->visibility) === Event::PIN && ($pin ?? $event->pin) === '') {
+                throw new \InvalidArgumentException('A PIN-protected event needs a PIN (4 to 12 digits).');
             }
             if ($slug !== null && $slug !== $event->slug) {
                 if (!Slugs::isValid($slug)) {

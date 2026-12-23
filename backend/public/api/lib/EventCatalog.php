@@ -64,9 +64,25 @@ final readonly class EventCatalog
         return $this->photosByEvent[$eventId] ?? [];
     }
 
-    public function activeEvent(): ?Event
+    /**
+     * The event shown by default: the newest event, skipping events that have ended without any
+     * gallery photos (e.g. all photos were deleted). Those stay stored as definitions but are hidden.
+     */
+    public function activeEvent(?int $now = null): ?Event
     {
-        return $this->events[0] ?? null;
+        foreach ($this->events as $event) {
+            if (!$this->isHidden($event, $now ?? time())) {
+                return $event;
+            }
+        }
+
+        return null;
+    }
+
+    /** An event that has ended and has no gallery photos is kept but not listed anywhere. */
+    public function isHidden(Event $event, int $now): bool
+    {
+        return $event->end < $now && $this->galleryCount($event->id) === 0;
     }
 
     public function eventIdForPhoto(string $key): ?int

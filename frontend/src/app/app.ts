@@ -5,7 +5,7 @@ import { EventApi, EventApiError } from './events/event-api';
 import { EventEditForm } from './events/event-edit-form';
 import { EventStore } from './events/event-store';
 import { eventDate, eventTitle } from './events/event-format';
-import { EventRef } from './events/event.model';
+import { EventRef, eventSharing } from './events/event.model';
 import { PhotoStore } from './photos/photo-store';
 import { PHOTOZ_CONFIG } from './photoz.config';
 import { ShareApi, absoluteUrl } from './share/share-api';
@@ -192,14 +192,16 @@ import { Toast } from './shared/toast';
             <input type="checkbox" [checked]="revokePhotos()" (change)="revokePhotos.set(checked($event))" />
             Also revoke share tokens for all individual photos in this event
           </label>
-          <label class="field">
-            Reset event PIN
-            <input type="text" inputmode="numeric" maxlength="12" placeholder="Keep the current PIN" [value]="revokePin()" (input)="revokePin.set(value($event))" />
-            <span class="hint">
-              To more thoroughly restrict access for people who previously had access to this event, specify a new PIN.
-              Leave this field blank to keep the existing PIN.
-            </span>
-          </label>
+          @if (event.visibility === 'pin') {
+            <label class="field">
+              Reset event PIN
+              <input type="text" inputmode="numeric" maxlength="12" placeholder="Keep the current PIN" [value]="revokePin()" (input)="revokePin.set(value($event))" />
+              <span class="hint">
+                To more thoroughly restrict access for people who previously had access to this event, specify a new PIN.
+                Leave this field blank to keep the existing PIN.
+              </span>
+            </label>
+          }
           @if (revokeError()) {
             <p class="error" role="alert">{{ revokeError() }}</p>
           }
@@ -256,22 +258,19 @@ export class App {
     const event = this.events.currentEvent();
     return event ? eventDate(event, this.config.timeZone) : null;
   });
-  /** The PIN is shown while event sharing is on, to admins and guests with event-wide access (the server only sends it to them). */
+  /** The PIN is shown on PIN-protected events while sharing is on, to admins and guests with event-wide access (the server only sends it to them). */
   protected readonly headerPin = computed(() => {
     const event = this.events.currentEvent();
-    return event?.sharing && !event.open && event.pin ? event.pin : null;
+    return event?.visibility === 'pin' && event.sharing && event.pin ? event.pin : null;
   });
   protected readonly canShareEvent = computed(() => {
     const event = this.events.currentEvent();
-    return !!event && event.sharing && event.unlocked;
+    return !!event && eventSharing(event) && event.unlocked;
   });
   protected readonly showStatus = computed(() => this.events.currentEventId() !== null && this.store.status() === 'ready');
 
-  /** Guest sign-in/out only makes sense on an event page for an event that has a PIN. */
-  protected readonly guestApplicable = computed(() => {
-    const event = this.events.currentEvent();
-    return event !== null && !event.open;
-  });
+  /** Guest sign-in/out only makes sense on an event page for a PIN-protected event. */
+  protected readonly guestApplicable = computed(() => this.events.currentEvent()?.visibility === 'pin');
   protected readonly guestSignedIn = computed(() => {
     const id = this.events.currentEventId();
     return this.guestApplicable() && id !== null && this.events.unlockedEventIds().includes(id);

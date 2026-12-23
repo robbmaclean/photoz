@@ -4,9 +4,8 @@ import { PhotoApi, PhotoApiError } from './photo-api';
 import { mergePhotos } from './photo-list';
 import { PHOTOZ_CONFIG } from '../photoz.config';
 
-/** locked: the event needs a PIN. 
-ot-found: the event does not exist. */
-export type GalleryStatus = 'loading' | 'ready' | 'error' | 'locked' | 'not-found';
+/** locked: the event needs a PIN. private: a private event (guests only see their own share links). not-found: the event does not exist. */
+export type GalleryStatus = 'loading' | 'ready' | 'error' | 'locked' | 'private' | 'not-found';
 export type ConnectionStatus = 'live' | 'reconnecting' | 'paused';
 
 /**
@@ -16,7 +15,7 @@ export type ConnectionStatus = 'live' | 'reconnecting' | 'paused';
  * - One request at a time: the next poll is scheduled only after the previous one settles.
  * - Polling pauses while the tab is hidden and runs immediately when it becomes visible.
  * - Failures back off exponentially up to `maxRetryDelayMs`.
- * - A locked (PIN) or unknown event stops polling until `refresh()` is called again.
+ * - A locked (PIN), private or unknown event stops polling until `refresh()` is called again.
  */
 @Injectable({ providedIn: 'root' })
 export class PhotoStore {
@@ -113,7 +112,7 @@ export class PhotoStore {
       if (error instanceof PhotoApiError && (error.status === 401 || error.status === 404)) {
         this.photosSignal.set([]);
         this.restrictedSignal.set(false);
-        this.statusSignal.set(error.status === 401 ? 'locked' : 'not-found');
+        this.statusSignal.set(error.status === 404 ? 'not-found' : error.code === 'private_event' ? 'private' : 'locked');
         this.connectionSignal.set('live');
         return;
       }
@@ -141,7 +140,7 @@ export class PhotoStore {
 
   private scheduleNext(): void {
     const status = this.statusSignal();
-    if (!this.started || status === 'locked' || status === 'not-found') {
+    if (!this.started || status === 'locked' || status === 'private' || status === 'not-found') {
       return;
     }
     if (this.document.hidden) {
