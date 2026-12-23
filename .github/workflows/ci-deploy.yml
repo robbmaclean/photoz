@@ -266,23 +266,34 @@ jobs:
         env:
           SITE_URL: ${{ steps.target.outputs.site_url }}
         run: |
+          set -eu
+          # Bounded timeouts + retries: a slow or briefly unreachable host (e.g. a newly created
+          # subdomain) must not hang for minutes and fail the run on a single dropped connection.
+          fetch() { curl -sS --connect-timeout 15 --max-time 60 --retry 6 --retry-delay 10 --retry-all-errors "$@"; }
+          status() { fetch -o /dev/null -w '%{http_code}' "$@" || true; }
           sleep 5
-          curl -fsS -o /dev/null "$SITE_URL/"
-          curl -fsS "$SITE_URL/api/events.php" | grep -q '"activeEventId"'
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/photobooth/")
+          home=$(fetch -f "$SITE_URL/") || { echo "$SITE_URL/ is not reachable" >&2; exit 1; }
+          events=$(fetch -f "$SITE_URL/api/events.php") || { echo "api/events.php failed" >&2; exit 1; }
+          case "$events" in
+            *'"activeEventId"'*) ;;
+            *) echo "api/events.php did not return the event list" >&2; exit 1 ;;
+          esac
+          code=$(status "$SITE_URL/photobooth/")
           test "$code" = 404 || { echo "photobooth/ should return 404, got $code" >&2; exit 1; }
           # The GallerySync device API is routed (and refuses requests without a device credential).
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$SITE_URL/api/v1/media")
+          code=$(status -X POST "$SITE_URL/api/v1/media")
           test "$code" = 401 || { echo "api/v1/media should return 401 without credentials, got $code" >&2; exit 1; }
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/api/config.instance.php")
+          code=$(status "$SITE_URL/api/config.instance.php")
           test "$code" = 404 || { echo "api/config.instance.php must not be public, got $code" >&2; exit 1; }
           # Warn (don't fail) while the public default admin PIN still works on the deployed site.
-          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"pin":"1234"}' "$SITE_URL/api/session.php")
+          code=$(status -H 'Content-Type: application/json' -d '{"pin":"1234"}' "$SITE_URL/api/session.php")
           if [ "$code" = 200 ]; then
             echo "::warning::The default admin PIN 1234 still works on $SITE_URL. Set adminPin in api/config.local.php on the server."
           fi
-          curl -fsS "$SITE_URL/" | grep -q "name=\"photoz-version\" content=\"$VERSION " \
-            || { echo "$SITE_URL does not report version $VERSION" >&2; exit 1; }
+          case "$home" in
+            *"name=\"photoz-version\" content=\"$VERSION "*) ;;
+            *) echo "$SITE_URL does not report version $VERSION" >&2; exit 1 ;;
+          esac
 
       - name: Tag the deployed commit
         # Version tags mark what is in production; staging deploys are not tagged.
