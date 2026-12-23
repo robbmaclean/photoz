@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/gallerysync-v1/media-metadata.schema.json",
+  "title": "MediaMetadata",
+  "description": "The JSON `metadata` part of POST /api/v1/media (multipart/form-data, together with the binary `file` part). Unknown properties are ignored. Interpreted by the PhotoboothAdapter for the configured photobooth-app version (v9: PhotoboothV9Adapter).",
+  "type": "object",
+  "required": ["device_id", "photobooth_version", "identifier", "job_identifier", "revision", "media_type", "show_in_gallery", "captured_at", "file_role", "filename", "content_type", "byte_size", "sha256"],
+  "properties": {
+    "device_id": { "type": "string", "description": "Must equal the device id of the bearer credential (UUID or [a-z0-9._-], max 64)." },
+    "photobooth_version": { "type": "string", "description": "Installed photobooth-app version, e.g. \"9.2.2\". Unsupported versions get 422 unsupported_version." },
+    "identifier": { "type": "string", "description": "Stable media item UUID (hyphens optional, case-insensitive; normalized to lower-case hyphenated)." },
+    "job_identifier": { "type": "string", "description": "Capture job UUID shared by a collage and its components." },
+    "revision": { "type": "integer", "minimum": 0, "description": "Media item revision (incremented by photobooth-app when a filter is applied)." },
+    "media_type": { "enum": ["image", "collage", "animation", "video", "multicamera"] },
+    "show_in_gallery": { "type": "boolean", "description": "False for hidden collage/animation components." },
+    "captured_at": { "type": "string", "format": "date-time", "description": "Capture time (ISO 8601; without an offset UTC is assumed)." },
+    "capture_time_trusted": { "type": "boolean", "default": false, "description": "True when the booth clock was known to be correct (e.g. NTP synchronised)." },
+    "file_role": { "enum": ["original", "processed"] },
+    "filename": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()~+-]{0,250}\\.(jpe?g|png|gif|JPE?G|PNG|GIF)$" },
+    "content_type": { "enum": ["image/jpeg", "image/png", "image/gif"], "description": "Other types (e.g. video/mp4) get 415 unsupported_media_type." },
+    "byte_size": { "type": "integer", "minimum": 0 },
+    "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+    "photo_share_token_hash": { "type": ["string", "null"], "pattern": "^[0-9a-fA-F]{64}$", "description": "SHA-256 (hex) of the photo share token in the item's QR code (/share/{token}). The raw token is never sent." },
+    "component_index": { "type": ["integer", "null"], "minimum": 0, "description": "Position of a component within its capture job (also accepted as component_order or position)." }
+  }
+}

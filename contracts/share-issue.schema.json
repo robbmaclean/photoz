@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/share-issue.schema.json",
+  "title": "ShareIssue",
+  "description": "Response of POST api/share.php {\"action\": \"issue\", ...}: a share link. Photo links need access to the photo; event links need event-wide access and event sharing enabled (else 403 sharing_disabled). Repeated requests return the same link until it is revoked.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["token", "url"],
+  "properties": {
+    "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+    "url": { "type": "string", "description": "Site-relative canonical URL including ?token=, e.g. events/holiday-party/photo/{id}?token=..." }
+  }
+}

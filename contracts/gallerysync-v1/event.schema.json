@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/gallerysync-v1/event.schema.json",
+  "title": "GallerySyncEvent",
+  "description": "Event information returned to devices (archival acknowledgments and GET /api/v1/events/{event_id}/settings). The PIN is never included. Devices must ignore unknown settings.",
+  "type": "object",
+  "required": ["id", "name", "slug", "settings"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[1-9][0-9]*$", "description": "Immutable event id (opaque to devices)." },
+    "name": { "type": "string", "description": "Display name (the admin's name, or \"<Season> <year>\")." },
+    "slug": { "type": "string", "description": "Current canonical URL slug; may change, old slugs keep working." },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "event_sharing_enabled": { "type": "boolean" }
+      }
+    }
+  }
+}

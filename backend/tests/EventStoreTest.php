@@ -41,7 +41,7 @@ final class EventStoreTest extends TestCase
 
         $event = $this->catalog()->activeEvent();
 
-        $this->assertEquals(new Event(1, '', self::la('2026-12-12 19:30:00'), self::la('2026-12-13 06:00:00'), '1001'), $event);
+        $this->assertEquals(new Event(1, '', self::la('2026-12-12 19:30:00'), self::la('2026-12-13 06:00:00'), '1001', '2026-12-12', ['2026-12-12']), $event);
     }
 
     public function testDefaultEndHandlesDaylightSavingTime(): void
@@ -145,14 +145,25 @@ final class EventStoreTest extends TestCase
     public function testSessionCookieRoundTripAndExpiry(): void
     {
         $key = str_repeat('k', 64);
-        $session = (new Session())->withEvent(5, 2_000)->withAdmin(1_500);
+        $session = (new Session())->withEvent(5, 2_000, 0)->withAdmin(1_500)->withToken('0123456789abcdef', 2_000, 3);
         $restored = Session::fromCookie($session->toCookie($key), $key, 1_000);
 
         $this->assertTrue($restored->isAdmin(1_000));
-        $this->assertTrue($restored->canView(5, 1_000));
-        $this->assertFalse($restored->canView(6, 1_600), 'admin expired, event 6 never unlocked');
-        $this->assertTrue($restored->canView(5, 1_600));
-        $this->assertFalse(Session::fromCookie($session->toCookie($key), 'other-key', 1_000)->canView(5, 1_000));
+        $this->assertTrue($restored->hasPinGrant(5, 0, 1_000));
+        $this->assertFalse($restored->hasPinGrant(5, 1, 1_000), 'a changed PIN (generation) ends the sign-in');
+        $this->assertFalse($restored->hasPinGrant(6, 0, 1_600));
+        $this->assertFalse($restored->isAdmin(1_600));
+        $this->assertSame([2_000, 3], $restored->tokens['0123456789abcdef']);
+        $this->assertFalse(Session::fromCookie($session->toCookie($key), 'other-key', 1_000)->hasPinGrant(5, 0, 1_000));
         $this->assertFalse(Session::fromCookie('garbage', $key, 1_000)->isAdmin(1_000));
+    }
+
+    public function testVersionOneCookiesStayValid(): void
+    {
+        $key = str_repeat('k', 64);
+        $payload = rtrim(strtr(base64_encode('{"a":0,"e":{"5":2000}}'), '+/', '-_'), '=');
+        $cookie = $payload . '.' . rtrim(strtr(base64_encode(hash_hmac('sha256', $payload, $key, true)), '+/', '-_'), '=');
+
+        $this->assertTrue(Session::fromCookie($cookie, $key, 1_000)->hasPinGrant(5, 0, 1_000));
     }
 }

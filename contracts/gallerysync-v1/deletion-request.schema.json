@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/gallerysync-v1/deletion-request.schema.json",
+  "title": "DeletionRequest",
+  "description": "Body of POST /api/v1/deletions (application/json). Idempotent per operation_id. scope=media needs identifier, scope=job needs job_identifier.",
+  "type": "object",
+  "required": ["operation_id", "device_id", "scope"],
+  "properties": {
+    "operation_id": { "type": "string", "description": "UUID chosen by the device; repeating it returns the original result." },
+    "device_id": { "type": "string" },
+    "scope": { "enum": ["media", "job"] },
+    "identifier": { "type": "string" },
+    "job_identifier": { "type": "string" }
+  }
+}

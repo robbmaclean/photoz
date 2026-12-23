@@ -27,7 +27,7 @@ final class Thumbnailer
             return null;
         }
         $dir = $this->config->cacheDir . '/thumbnails';
-        $target = $dir . '/' . hash('sha256', $photo->filename . '|' . $photo->revision) . '.jpg';
+        $target = $this->target($photo);
         if (is_file($target)) {
             return $target;
         }
@@ -36,9 +36,11 @@ final class Thumbnailer
         }
 
         $this->raiseMemoryLimitFor($photo);
-        $source = $photo->contentType === 'image/png'
-            ? @imagecreatefrompng($photo->path)
-            : @imagecreatefromjpeg($photo->path);
+        $source = match ($photo->contentType) {
+            'image/png' => @imagecreatefrompng($photo->path),
+            'image/gif' => function_exists('imagecreatefromgif') ? @imagecreatefromgif($photo->path) : false,
+            default => @imagecreatefromjpeg($photo->path),
+        };
         if ($source === false) {
             return null;
         }
@@ -65,6 +67,22 @@ final class Thumbnailer
         }
 
         return $target;
+    }
+
+    /** Removes a cached thumbnail (after the photo was deleted). */
+    public function forget(Photo $photo): void
+    {
+        if ($this->config->cacheDir !== null && is_file($this->target($photo))) {
+            @unlink($this->target($photo));
+        }
+    }
+
+    private function target(Photo $photo): string
+    {
+        // Legacy keys are unchanged so existing cached thumbnails stay valid.
+        $key = $photo->media === null ? $photo->filename . '|' . $photo->revision : $photo->id . '|' . $photo->revision;
+
+        return $this->config->cacheDir . '/thumbnails/' . hash('sha256', $key) . '.jpg';
     }
 
     private function applyOrientation(\GdImage $image, Photo $photo): \GdImage

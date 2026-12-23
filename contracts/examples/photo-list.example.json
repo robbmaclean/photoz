@@ -1,19 +1,83 @@
 {
   "photos": [
     {
+      "id": "5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13",
+      "filename": "clicked_2026-12-18_201530.jpg",
+      "url": "api/image.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=9b1c6c1f0e2a4f0d8c55a5b8e6f5a7c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7",
+      "downloadUrl": "api/download.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=9b1c6c1f0e2a4f0d8c55a5b8e6f5a7c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7",
+      "thumbnailUrl": "api/thumbnail.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=9b1c6c1f0e2a4f0d8c55a5b8e6f5a7c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7",
+      "takenAt": "2026-12-18T20:15:30Z",
+      "size": 2481932,
+      "width": 3000,
+      "height": 2000,
+      "contentType": "image/jpeg",
+      "revision": "r2-9b1c6c1f0e2a",
+      "originalIds": [],
+      "collageId": null,
+      "source": "gallerysync",
+      "mediaType": "image",
+      "revisionNumber": 2,
+      "revisions": [
+        {
+          "revision": 2,
+          "role": "processed",
+          "filename": "clicked_2026-12-18_201530.jpg",
+          "url": "api/image.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=9b1c6c1f0e2a4f0d8c55a5b8e6f5a7c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7",
+          "downloadUrl": "api/download.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=9b1c6c1f0e2a4f0d8c55a5b8e6f5a7c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7",
+          "thumbnailUrl": "api/thumbnail.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=9b1c6c1f0e2a4f0d8c55a5b8e6f5a7c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7",
+          "width": 3000,
+          "height": 2000,
+          "size": 2481932,
+          "contentType": "image/jpeg"
+        },
+        {
+          "revision": 1,
+          "role": "processed",
+          "filename": "clicked_2026-12-18_201530.jpg",
+          "url": "api/image.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+          "downloadUrl": "api/download.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+          "thumbnailUrl": "api/thumbnail.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+          "width": 3000,
+          "height": 2000,
+          "size": 2390114,
+          "contentType": "image/jpeg"
+        }
+      ],
+      "cameraOriginals": [
+        {
+          "revision": null,
+          "role": "original",
+          "filename": "clicked_2026-12-18_201530.jpg",
+          "url": "api/image.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=1f2e3d4c5b6a79881726354a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c",
+          "downloadUrl": "api/download.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=1f2e3d4c5b6a79881726354a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c",
+          "thumbnailUrl": "api/thumbnail.php?photo=5f0c2a8e-1d4b-4c3e-9a51-7b2d9e0f6a13&file=1f2e3d4c5b6a79881726354a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c",
+          "width": 6000,
+          "height": 4000,
+          "size": 8120334,
+          "contentType": "image/jpeg"
+        }
+      ]
+    },
+    {
       "id": "20261218-201530-collage.jpg",
       "filename": "20261218-201530-collage.jpg",
       "url": "api/image.php?photo=20261218-201530-collage.jpg&v=3f2a9c1b7d4e",
       "downloadUrl": "api/download.php?photo=20261218-201530-collage.jpg&v=3f2a9c1b7d4e",
       "thumbnailUrl": "api/thumbnail.php?photo=20261218-201530-collage.jpg&v=3f2a9c1b7d4e",
-      "takenAt": "2026-12-18T20:15:30Z",
+      "takenAt": "2026-12-18T20:10:30Z",
       "size": 2481932,
       "width": 3000,
       "height": 2000,
       "contentType": "image/jpeg",
       "revision": "3f2a9c1b7d4e",
       "originalIds": [],
-      "collageId": null
+      "collageId": null,
+      "source": "legacy",
+      "mediaType": null,
+      "revisionNumber": null,
+      "revisions": [],
+      "cameraOriginals": []
     }
-  ]
+  ],
+  "restricted": false
 }

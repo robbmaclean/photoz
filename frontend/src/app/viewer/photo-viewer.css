@@ -297,3 +297,48 @@
     transition: none;
   }
 }
+
+.caption-version {
+  color: #fbbf24;
+}
+
+.versions h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.versions li.current .original-open {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.version-label {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+
+.actions {
+  flex-wrap: wrap;
+}
+
+.action-short {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .action-long {
+    display: none;
+  }
+
+  .action-short {
+    display: inline;
+  }
+}

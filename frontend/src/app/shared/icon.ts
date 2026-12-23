@@ -17,7 +17,11 @@ export type IconName =
   | 'key'
   | 'settings'
   | 'chevron-down'
-  | 'logout';
+  | 'logout'
+  | 'copy'
+  | 'link'
+  | 'history'
+  | 'ban';
 
 /** Small inline SVG icon set (no icon library). Decorative: label the parent control instead. */
 @Component({
@@ -48,6 +52,10 @@ export type IconName =
         @case ('chevron-down') { <path d="m6 9 6 6 6-6"/> }
         @case ('logout') { <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/> }
         @case ('key') { <circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3"/><path d="m16 7 3 3"/><path d="m18 5 2 2"/> }
+        @case ('copy') { <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/> }
+        @case ('link') { <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/> }
+        @case ('history') { <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/> }
+        @case ('ban') { <circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/> }
       }
     </svg>
   `,

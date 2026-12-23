@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/share-open.schema.json",
+  "title": "ShareOpen",
+  "description": "Response of POST api/share.php {\"token\"} (opening /share/{token} or a ?token= URL). Sets the photoz_session cookie with the share grant. 404 token_not_found = unknown (e.g. QR photo not uploaded yet), 410 token_revoked. Mirrored by frontend/src/app/share/share-api.ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "eventId", "slug", "photoId", "access"],
+  "properties": {
+    "type": { "enum": ["photo", "event"] },
+    "eventId": { "type": "integer", "minimum": 1 },
+    "slug": { "type": "string", "description": "The event's current canonical slug." },
+    "photoId": { "type": ["string", "null"], "description": "Photo to open (photo tokens; a collage component resolves to its collage)." },
+    "access": { "enum": ["event", "photo", "none"], "description": "What the browser can see now: the whole event, only the shared photo(s), or nothing (event link while sharing is off: PIN needed)." }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/gallerysync-v1/media-status.schema.json",
+  "title": "MediaStatus",
+  "description": "Response of GET /api/v1/media/{identifier} for the authenticated device's own items. 404 media_not_found when unknown (or owned by another device).",
+  "type": "object",
+  "required": ["identifier", "status"],
+  "properties": {
+    "identifier": { "type": "string" },
+    "job_identifier": { "type": "string" },
+    "status": { "enum": ["archived", "deleted"] },
+    "deleted_at": { "type": "string", "format": "date-time" },
+    "event": { "oneOf": [{ "$ref": "event.schema.json" }, { "type": "null" }] },
+    "originals": { "type": "array", "items": { "$ref": "#/$defs/File" } },
+    "revisions": {
+      "type": "array",
+      "items": {
+        "allOf": [{ "$ref": "#/$defs/File" }],
+        "required": ["revision"],
+        "properties": { "revision": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "share_token": {
+      "type": "object",
+      "required": ["status"],
+      "properties": { "status": { "enum": ["none", "registered", "revoked"] } }
+    }
+  },
+  "$defs": {
+    "File": {
+      "type": "object",
+      "required": ["sha256", "byte_size", "filename", "content_type"],
+      "properties": {
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "byte_size": { "type": "integer", "minimum": 0 },
+        "filename": { "type": "string" },
+        "content_type": { "type": "string" },
+        "revision": { "type": "integer" }
+      }
+    }
+  }
+}

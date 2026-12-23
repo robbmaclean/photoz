@@ -8,6 +8,8 @@ const fields: Record<keyof AppSettings, true> = {
   collageWindowSeconds: true,
   newEventPin: true,
   adminPinIsDefault: true,
+  photoboothVersion: true,
+  photoboothVersions: true,
 };
 
 describe('App settings contract', () => {

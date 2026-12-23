@@ -297,3 +297,160 @@
   top: 0.25rem;
   right: 0.25rem;
 }
+
+.app-event-date {
+  margin-left: 0.4rem;
+  color: #a1a1aa;
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* PIN and Share Event: compact, wraps below the title on narrow screens. */
+.app-event-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.pin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.9rem;
+  padding: 0 0 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pin-chip strong {
+  color: var(--text);
+  font-weight: 650;
+  letter-spacing: 0.05em;
+}
+
+.pin-copy {
+  width: 1.9rem;
+  height: 1.9rem;
+  margin: -1px 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.pin-copy:hover,
+.share-event:hover {
+  color: var(--text);
+}
+
+.share-event {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 1.9rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (max-width: 420px) {
+  .share-event-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .share-event {
+    padding: 0 0.45rem;
+  }
+}
+
+.revoke {
+  display: grid;
+  gap: 0.75rem;
+  font-size: 0.9rem;
+}
+
+.revoke p {
+  margin: 0;
+}
+
+.revoke .check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.revoke .field {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.revoke .field input {
+  min-height: 2.5rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+}
+
+.revoke .hint {
+  font-size: 0.8rem;
+}
+
+.revoke .error {
+  color: #b42318;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.button.danger-solid {
+  border-color: #b42318;
+  background: #b42318;
+  color: #fff;
+}
+
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1.5rem + env(safe-area-inset-bottom));
+  z-index: 3;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  background: #18181b;
+  color: #fff;
+  font-size: 0.9rem;
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.app-toast.visible {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-toast {
+    transition: none;
+  }
+}

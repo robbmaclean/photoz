@@ -29,6 +29,7 @@ final class ImageValidator
         $contentType = match ($info[2]) {
             IMAGETYPE_JPEG => 'image/jpeg',
             IMAGETYPE_PNG => 'image/png',
+            IMAGETYPE_GIF => 'image/gif',
             default => null,
         };
         if ($contentType === null || !self::hasCompleteTail($path, $size, $contentType)) {
@@ -62,6 +63,9 @@ final class ImageValidator
 
         if ($contentType === 'image/png') {
             return str_ends_with($tail, "IEND\xAE\x42\x60\x82");
+        }
+        if ($contentType === 'image/gif') {
+            return str_ends_with(rtrim($tail, "\x00"), ';'); // GIF trailer 0x3B
         }
 
         // Inside JPEG entropy-coded data 0xFF is always followed by 0x00 or a

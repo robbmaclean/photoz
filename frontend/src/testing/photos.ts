@@ -5,7 +5,7 @@ export function makePhoto(id: string, takenAt = '2026-12-18T20:00:00Z', revision
   return {
     id,
     filename: id,
-    url: `photobooth/media/processed_full/${encodeURIComponent(id)}?v=${revision}`,
+    url: `api/image.php?photo=${encodeURIComponent(id)}&v=${revision}`,
     downloadUrl: `api/download.php?photo=${encodeURIComponent(id)}&v=${revision}`,
     thumbnailUrl: `api/thumbnail.php?photo=${encodeURIComponent(id)}&v=${revision}`,
     takenAt,
@@ -16,7 +16,11 @@ export function makePhoto(id: string, takenAt = '2026-12-18T20:00:00Z', revision
     revision,
     originalIds: [],
     collageId: null,
+    source: 'legacy',
+    mediaType: null,
+    revisionNumber: null,
+    revisions: [],
+    cameraOriginals: [],
     ...extra,
   };
 }
-

@@ -1,57 +1,87 @@
-@switch (store.status()) {
-  @case ('loading') {
-    <div class="state" role="status">
-      <div class="spinner"></div>
-      <p>Loading photos…</p>
-    </div>
-  }
-  @case ('error') {
-    <div class="state" role="alert">
-      <h2>We can't reach the gallery right now</h2>
-      <p>Please check your connection. We'll keep trying automatically.</p>
-      <button type="button" class="button primary" (click)="store.refresh()">Try again</button>
-    </div>
-  }
-  @case ('locked') {
-    <div class="state">
-      <app-pin-prompt [eventId]="eventId()" heading="These photos are private" (unlocked)="onUnlocked()" />
-    </div>
-  }
-  @case ('not-found') {
-    <div class="state" role="alert">
-      <h2>This event doesn't exist</h2>
-      <p>It may have been removed.</p>
-      <a class="button primary" routerLink="/archive">Browse the photo archive</a>
-    </div>
-  }
-  @default {
-    @if (galleryPhotos().length === 0) {
-      <div class="state">
-        <app-icon name="camera" class="state-icon" />
-        <h2>No photos yet</h2>
-        <p>Strike a pose at the photo booth — new photos will appear here automatically.</p>
+@if (resolveState() === 'not-found') {
+  <div class="state" role="alert">
+    <h2>This event doesn't exist</h2>
+    <p>It may have been removed.</p>
+    <a class="button primary" routerLink="/">Go to the latest photos</a>
+  </div>
+} @else if (resolveState() === 'error') {
+  <div class="state" role="alert">
+    <h2>We can't reach the gallery right now</h2>
+    <p>Please check your connection. We'll keep trying automatically.</p>
+  </div>
+} @else if (resolveState() === 'resolving') {
+  <div class="state" role="status">
+    <div class="spinner"></div>
+    <p>Loading photos…</p>
+  </div>
+} @else {
+  @switch (store.status()) {
+    @case ('loading') {
+      <div class="state" role="status">
+        <div class="spinner"></div>
+        <p>Loading photos…</p>
       </div>
-    } @else {
-      <ul class="grid" #grid aria-label="Photos, newest first">
-        @for (photo of visiblePhotos(); track photo.id) {
-          <li class="tile" [attr.data-id]="photo.id" [style.--ar]="photo.width / photo.height">
-            <button type="button" class="tile-open" (click)="open(photo)" [attr.aria-label]="tileLabel(photo)">
-              <img
-                [src]="photo.thumbnailUrl"
-                [attr.width]="photo.width"
-                [attr.height]="photo.height"
-                [attr.loading]="$index < 6 ? 'eager' : 'lazy'"
-                decoding="async"
-                alt=""
-              />
-            </button>
-            <a class="tile-download" [href]="photo.downloadUrl" download [attr.aria-label]="'Download ' + photo.filename">
-              <app-icon name="download" />
-            </a>
-          </li>
-        }
-        <li class="grid-filler" aria-hidden="true"></li>
-      </ul>
+    }
+    @case ('error') {
+      <div class="state" role="alert">
+        <h2>We can't reach the gallery right now</h2>
+        <p>Please check your connection. We'll keep trying automatically.</p>
+        <button type="button" class="button primary" (click)="store.refresh()">Try again</button>
+      </div>
+    }
+    @case ('locked') {
+      <div class="state">
+        <app-pin-prompt [eventId]="eventId()" heading="These photos are private" (unlocked)="onUnlocked()" />
+      </div>
+    }
+    @case ('not-found') {
+      <div class="state" role="alert">
+        <h2>This event doesn't exist</h2>
+        <p>It may have been removed.</p>
+        <a class="button primary" routerLink="/">Go to the latest photos</a>
+      </div>
+    }
+    @default {
+      @if (store.restricted()) {
+        <!-- Photo-only access (photo share link while event sharing is off): the rest of the event needs the PIN. -->
+        <div class="state">
+          <app-pin-prompt [eventId]="eventId()" heading="Enter the PIN to see all photos" hint="A photo was shared with you. Ask the host for this event’s PIN to see the others." (unlocked)="onUnlocked()" />
+          @if (galleryPhotos().length > 0) {
+            <div class="shared-photos">
+              @for (photo of galleryPhotos(); track photo.id) {
+                <button type="button" class="button" (click)="open(photo)"><app-icon name="camera" /> View the shared photo</button>
+              }
+            </div>
+          }
+        </div>
+      } @else if (galleryPhotos().length === 0) {
+        <div class="state">
+          <app-icon name="camera" class="state-icon" />
+          <h2>No photos yet</h2>
+          <p>Strike a pose at the photo booth — new photos will appear here automatically.</p>
+        </div>
+      } @else {
+        <ul class="grid" #grid aria-label="Photos, newest first">
+          @for (photo of visiblePhotos(); track photo.id) {
+            <li class="tile" [attr.data-id]="photo.id" [style.--ar]="photo.width / photo.height">
+              <button type="button" class="tile-open" (click)="open(photo)" [attr.aria-label]="tileLabel(photo)">
+                <img
+                  [src]="photo.thumbnailUrl"
+                  [attr.width]="photo.width"
+                  [attr.height]="photo.height"
+                  [attr.loading]="$index < 6 ? 'eager' : 'lazy'"
+                  decoding="async"
+                  alt=""
+                />
+              </button>
+              <a class="tile-download" [href]="photo.downloadUrl" download [attr.aria-label]="'Download ' + photo.filename">
+                <app-icon name="download" />
+              </a>
+            </li>
+          }
+          <li class="grid-filler" aria-hidden="true"></li>
+        </ul>
+      }
     }
   }
 }
@@ -65,5 +95,6 @@
     (retry)="retryDeepLink()"
     (openPhoto)="openPhoto($event)"
     (deletePhoto)="deletePhoto($event)"
+    (selectVersion)="selectVersion($event)"
   />
 }

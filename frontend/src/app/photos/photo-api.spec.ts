@@ -20,7 +20,7 @@ describe('PhotoApi', () => {
     fetchMock.mockResolvedValueOnce(json({ photos: [makePhoto('a.jpg')] }, '"v1"'));
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
 
-    expect(await api.fetchPhotos(1)).toHaveLength(1);
+    expect((await api.fetchPhotos(1))?.photos).toHaveLength(1);
     expect(await api.fetchPhotos(1)).toBeNull();
 
     const [url, firstInit] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -51,9 +51,15 @@ describe('PhotoApi', () => {
     await api.fetchPhotos(1);
     await expect(api.fetchPhotos(1)).rejects.toBeInstanceOf(PhotoApiError);
 
-    expect(await api.fetchPhotos(1)).toHaveLength(1);
+    expect((await api.fetchPhotos(1))?.photos).toHaveLength(1);
     const [, init] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect((init.headers as Record<string, string>)['If-None-Match']).toBeUndefined();
+  });
+
+  it('passes on whether the list is restricted to shared photos', async () => {
+    const api = TestBed.inject(PhotoApi);
+    fetchMock.mockResolvedValueOnce(json({ photos: [makePhoto('a.jpg')], restricted: true }, '"v1"'));
+    expect(await api.fetchPhotos(1)).toEqual({ photos: [makePhoto('a.jpg')], restricted: true });
   });
 
   it('throws on server errors and malformed responses', async () => {

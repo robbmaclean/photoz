@@ -30,7 +30,7 @@ foreach (glob("{$out}/sample-*") ?: [] as $old) {
     unlink($old);
 }
 if ($dataDir !== null) {
-    foreach (['events.json', 'pin-attempts.json'] as $file) {
+    foreach (['events.json', 'pin-attempts.json', 'share-attempts.json'] as $file) {
         @unlink("{$dataDir}/{$file}");
     }
 }

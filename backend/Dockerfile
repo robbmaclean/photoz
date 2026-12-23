@@ -13,7 +13,7 @@ COPY docker/apache-photoz.conf /etc/apache2/conf-enabled/photoz.conf
 COPY docker/php-photoz.ini /usr/local/etc/php/conf.d/photoz.ini
 
 # Application cache and data live outside the web root, mirroring production.
-RUN mkdir -p /var/www/photoz-cache /var/www/photoz-data \
-    && chown www-data:www-data /var/www/photoz-cache /var/www/photoz-data
+RUN mkdir -p /var/www/photoz-cache /var/www/photoz-data /var/www/photoz-archive \
+    && chown www-data:www-data /var/www/photoz-cache /var/www/photoz-data /var/www/photoz-archive
 
 WORKDIR /srv/backend

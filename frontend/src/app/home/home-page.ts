@@ -10,8 +10,8 @@ type HomeState = 'loading' | 'waiting' | 'timeout' | 'empty' | 'error';
 /**
  * The default route.
  *   /                 -> /events/{newest event}
- *   /?photo={file}    -> QR code link: waits until the photo is uploaded, then opens it in
- *                        /events/{its event}?photo={file} (which asks for the PIN if needed).
+ *   /?photo={file}    -> legacy QR code link: waits until the photo is uploaded, then opens it at
+ *                        /events/{event slug}/photo/{id} (which asks for the PIN if needed).
  *   &pin={event PIN}  -> optional; passed on so guests are unlocked without typing it.
  */
 @Component({
@@ -108,12 +108,12 @@ export class HomePage {
         if (photo) {
           const giveUpAt = Date.now() + this.config.deepLinkTimeoutMs;
           const locate = async () => {
-            const eventId = await this.api.locate(photo).catch(() => null);
+            const found = await this.api.locate(photo).catch(() => null);
             if (cancelled) {
               return;
             }
-            if (eventId !== null) {
-              void this.router.navigate(['/events', eventId], { queryParams: { photo, pin: this.pin() || null }, replaceUrl: true });
+            if (found !== null) {
+              void this.router.navigate(['/events', found.slug || found.eventId, 'photo', found.photoId], { queryParams: { pin: this.pin() || null }, replaceUrl: true });
             } else if (Date.now() >= giveUpAt) {
               this.state.set('timeout');
             } else {
@@ -130,7 +130,8 @@ export class HomePage {
             }
             const active = this.events.activeEventId();
             if (active !== null) {
-              void this.router.navigate(['/events', active], { queryParams: { pin: this.pin() || null }, replaceUrl: true });
+              const slug = this.events.events().find((event) => event.id === active)?.slug;
+              void this.router.navigate(['/events', slug || active], { queryParams: { pin: this.pin() || null }, replaceUrl: true });
               return;
             }
             this.state.set(this.events.error() ? 'error' : 'empty');

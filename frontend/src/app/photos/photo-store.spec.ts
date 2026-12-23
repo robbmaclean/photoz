@@ -2,18 +2,18 @@ import { TestBed } from '@angular/core/testing';
 import { PhotoApi, PhotoApiError } from './photo-api';
 import { PhotoStore } from './photo-store';
 import { makePhoto } from '../../testing/photos';
-import { Photo } from './photo.model';
+import { PhotoListResponse } from './photo.model';
 import { DEFAULT_PHOTOZ_CONFIG, PHOTOZ_CONFIG } from '../photoz.config';
 
 describe('PhotoStore', () => {
-  let fetchPhotos: ReturnType<typeof vi.fn<(eventId: number) => Promise<Photo[] | null>>>;
+  let fetchPhotos: ReturnType<typeof vi.fn<(eventId: number) => Promise<PhotoListResponse | null>>>;
   let hidden = false;
 
   beforeEach(() => {
     vi.useFakeTimers();
     hidden = false;
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
-    fetchPhotos = vi.fn<(eventId: number) => Promise<Photo[] | null>>();
+    fetchPhotos = vi.fn<(eventId: number) => Promise<PhotoListResponse | null>>();
     TestBed.configureTestingModule({
       providers: [
         { provide: PhotoApi, useValue: { fetchPhotos } },
@@ -33,7 +33,7 @@ describe('PhotoStore', () => {
   };
 
   it('loads photos, then polls on the configured interval', async () => {
-    fetchPhotos.mockResolvedValueOnce([makePhoto('a.jpg')]).mockResolvedValue([makePhoto('a.jpg'), makePhoto('b.jpg', '2026-12-19T00:00:00Z')]);
+    fetchPhotos.mockResolvedValueOnce({ photos: [makePhoto('a.jpg')], restricted: false }).mockResolvedValue({ photos: [makePhoto('a.jpg'), makePhoto('b.jpg', '2026-12-19T00:00:00Z')], restricted: false });
     const store = TestBed.inject(PhotoStore);
 
     store.start(1);
@@ -49,7 +49,7 @@ describe('PhotoStore', () => {
   });
 
   it('keeps the current list when the server answers 304 Not Modified', async () => {
-    fetchPhotos.mockResolvedValueOnce([makePhoto('a.jpg')]).mockResolvedValue(null);
+    fetchPhotos.mockResolvedValueOnce({ photos: [makePhoto('a.jpg')], restricted: false }).mockResolvedValue(null);
     const store = TestBed.inject(PhotoStore);
     store.start(1);
     await vi.advanceTimersByTimeAsync(0);
@@ -61,7 +61,7 @@ describe('PhotoStore', () => {
   });
 
   it('never overlaps requests', async () => {
-    let resolve: (photos: Photo[]) => void = () => undefined;
+    let resolve: (list: PhotoListResponse) => void = () => undefined;
     fetchPhotos.mockImplementation(() => new Promise((r) => (resolve = r)));
     const store = TestBed.inject(PhotoStore);
 
@@ -70,7 +70,7 @@ describe('PhotoStore', () => {
     await vi.advanceTimersByTimeAsync(30000);
     expect(fetchPhotos).toHaveBeenCalledTimes(1);
 
-    resolve([]);
+    resolve({ photos: [], restricted: false });
     await vi.advanceTimersByTimeAsync(3000);
     expect(fetchPhotos).toHaveBeenCalledTimes(2);
   });
@@ -91,7 +91,7 @@ describe('PhotoStore', () => {
     }
     expect(delays).toEqual([3000, 6000, 12000, 20000, 20000]);
 
-    fetchPhotos.mockResolvedValue([makePhoto('a.jpg')]);
+    fetchPhotos.mockResolvedValue({ photos: [makePhoto('a.jpg')], restricted: false });
     await vi.advanceTimersByTimeAsync(20000);
     expect(store.status()).toBe('ready');
     expect(store.connection()).toBe('live');
@@ -99,7 +99,7 @@ describe('PhotoStore', () => {
   });
 
   it('keeps showing photos during temporary failures after the first load', async () => {
-    fetchPhotos.mockResolvedValueOnce([makePhoto('a.jpg')]).mockRejectedValue(new TypeError('offline'));
+    fetchPhotos.mockResolvedValueOnce({ photos: [makePhoto('a.jpg')], restricted: false }).mockRejectedValue(new TypeError('offline'));
     const store = TestBed.inject(PhotoStore);
     store.start(1);
     await vi.advanceTimersByTimeAsync(3000);
@@ -110,7 +110,7 @@ describe('PhotoStore', () => {
   });
 
   it('pauses while the tab is hidden and refreshes immediately when visible again', async () => {
-    fetchPhotos.mockResolvedValue([]);
+    fetchPhotos.mockResolvedValue({ photos: [], restricted: false });
     const store = TestBed.inject(PhotoStore);
     store.start(1);
     await vi.advanceTimersByTimeAsync(0);
@@ -128,7 +128,7 @@ describe('PhotoStore', () => {
 
   it('loads once even when opened in a hidden tab, then waits for it to become visible', async () => {
     hidden = true;
-    fetchPhotos.mockResolvedValue([makePhoto('a.jpg')]);
+    fetchPhotos.mockResolvedValue({ photos: [makePhoto('a.jpg')], restricted: false });
     const store = TestBed.inject(PhotoStore);
     store.start(1);
     await vi.advanceTimersByTimeAsync(30000);
@@ -139,7 +139,7 @@ describe('PhotoStore', () => {
   });
 
   it('stops polling while the event is locked and resumes after refresh()', async () => {
-    fetchPhotos.mockRejectedValueOnce(new PhotoApiError('locked', 401)).mockResolvedValue([makePhoto('a.jpg')]);
+    fetchPhotos.mockRejectedValueOnce(new PhotoApiError('locked', 401)).mockResolvedValue({ photos: [makePhoto('a.jpg')], restricted: false });
     const store = TestBed.inject(PhotoStore);
     store.start(1);
     await vi.advanceTimersByTimeAsync(0);
@@ -162,14 +162,14 @@ describe('PhotoStore', () => {
   });
 
   it('switching events clears photos and ignores late responses for the old event', async () => {
-    let resolveOld: (photos: Photo[]) => void = () => undefined;
-    fetchPhotos.mockImplementationOnce(() => new Promise((r) => (resolveOld = r))).mockResolvedValue([makePhoto('new.jpg')]);
+    let resolveOld: (list: PhotoListResponse) => void = () => undefined;
+    fetchPhotos.mockImplementationOnce(() => new Promise((r) => (resolveOld = r))).mockResolvedValue({ photos: [makePhoto('new.jpg')], restricted: false });
     const store = TestBed.inject(PhotoStore);
 
     store.start(1);
     store.start(2);
     await vi.advanceTimersByTimeAsync(0);
-    resolveOld([makePhoto('old.jpg')]);
+    resolveOld({ photos: [makePhoto('old.jpg')], restricted: false });
     await vi.advanceTimersByTimeAsync(0);
 
     expect(fetchPhotos).toHaveBeenLastCalledWith(2);

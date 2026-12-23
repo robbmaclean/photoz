@@ -293,7 +293,7 @@ final class ApiTest extends TestCase
         $this->assertSame(405, $response->status);
         $this->assertSame('GET, HEAD', $response->headers['Allow']);
         $this->assertSame(405, $this->api()->download(new Request('DELETE', ['photo' => 'a.jpg']))->status);
-        $this->assertSame(405, $this->api()->changeEvent(new Request('GET'))->status);
+        $this->assertSame(405, $this->api()->changeEvent(new Request('PUT'))->status);
     }
 
     public function testLocateFindsTheEventOfAPhoto(): void
@@ -301,8 +301,8 @@ final class ApiTest extends TestCase
         $this->addImage('old.jpg', 1_700_000_000);
         $this->addImage('New.JPG', 1_700_500_000);
 
-        $this->assertSame(['eventId' => 2], $this->json($this->get('locate', ['photo' => 'New.JPG'])));
-        $this->assertSame(['eventId' => 2], $this->json($this->get('locate', ['photo' => 'new.jpg'])));
+        $this->assertSame(['eventId' => 2, 'slug' => '2023-11-20', 'photoId' => 'New.JPG'], $this->json($this->get('locate', ['photo' => 'New.JPG'])));
+        $this->assertSame(2, $this->json($this->get('locate', ['photo' => 'new.jpg']))['eventId']);
         $this->assertSame(404, $this->get('locate', ['photo' => 'missing.jpg'])->status);
         $this->assertSame(400, $this->get('locate', ['photo' => '../old.jpg'])->status);
     }
@@ -520,7 +520,9 @@ final class ApiTest extends TestCase
         $this->assertSame(400, $this->post('settings', ['adminSessionMinutes' => '30'], $cookie)->status);
         $this->assertSame(400, $this->post('settings', ['adminPin' => '12'], $cookie)->status);
         $this->assertSame(400, $this->post('settings', ['newEventPin' => '1234'], $cookie)->status, 'must differ from the admin PIN');
+        $this->assertSame(400, $this->post('settings', ['photoboothVersion' => 'v10'], $cookie)->status, 'only supported versions');
         $this->assertFileDoesNotExist($this->root . '/data/settings.json');
+        $this->assertSame('v9', $this->json($this->post('settings', ['photoboothVersion' => 'v9'], $cookie))['photoboothVersion']);
     }
 
     public function testSavedSettingsTakeEffect(): void

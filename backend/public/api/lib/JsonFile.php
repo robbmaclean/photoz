@@ -47,6 +47,26 @@ final class JsonFile
         }
     }
 
+    /**
+     * Like update(), but first evaluates $mutate on an unlocked read and only takes the lock (and
+     * re-runs $mutate) when it would change the data. $mutate must not have side effects.
+     *
+     * @template T
+     * @param callable(array<mixed>): array{0: array<mixed>, 1: T} $mutate
+     * @return T
+     */
+    public function updateIfChanged(callable $mutate): mixed
+    {
+        $data = $this->readUnlocked();
+        [$updated, $result] = $mutate($data);
+        if ($updated === $data) {
+            return $result;
+        }
+
+        // Reuse the computed result when nobody changed the file in between (avoids re-running $mutate).
+        return $this->update(static fn (array $current): array => $current === $data ? [$updated, $result] : $mutate($current));
+    }
+
     /** @return array<mixed> */
     public function read(): array
     {

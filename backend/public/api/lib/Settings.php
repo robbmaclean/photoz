@@ -76,6 +76,12 @@ final class Settings
         if (($valid['newEventPin'] ?? '') !== '' && $valid['newEventPin'] === $adminPin) {
             return [$valid, 'The PIN for new events must differ from the admin PIN.'];
         }
+        if (array_key_exists('photoboothVersion', $input)) {
+            if (!is_string($input['photoboothVersion']) || PhotoboothVersion::tryFrom($input['photoboothVersion']) === null) {
+                return [$valid, 'Choose a supported photobooth-app version.'];
+            }
+            $valid['photoboothVersion'] = $input['photoboothVersion'];
+        }
 
         return [$valid, null];
     }
@@ -89,7 +95,7 @@ final class Settings
     /**
      * Current values for the settings page (the admin PIN itself is never returned).
      *
-     * @return array{adminSessionMinutes: int, eventSessionDays: int, eventEndHour: int, collageWindowSeconds: int, newEventPin: string, adminPinIsDefault: bool}
+     * @return array<string, mixed>
      */
     public static function current(Config $config): array
     {
@@ -100,6 +106,8 @@ final class Settings
             'collageWindowSeconds' => $config->collageWindowSeconds,
             'newEventPin' => $config->newEventPin,
             'adminPinIsDefault' => $config->adminPin === Config::DEFAULT_ADMIN_PIN,
+            'photoboothVersion' => PhotoboothVersion::fromSetting($config->photoboothVersion)->value,
+            'photoboothVersions' => PhotoboothVersion::options(),
         ];
     }
 }

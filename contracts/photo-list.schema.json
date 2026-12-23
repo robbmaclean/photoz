@@ -2,35 +2,58 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://photoz.robbmaclean.com/contracts/photo-list.schema.json",
   "title": "PhotoList",
-  "description": "Response of GET api/photos.php?event={id} (requires the event to be unlocked). Photos are ordered newest first (takenAt descending, then filename descending). Mirrored by frontend/src/app/photos/photo.model.ts and backend/public/api/lib/Photo.php.",
+  "description": "Response of GET api/photos.php?event={id|slug}. Photos are ordered newest first (takenAt descending, then filename descending). Event-wide access returns all photos; a photo-only guest (photo share link, event sharing off) gets only the shared photos with restricted=true. Mirrored by frontend/src/app/photos/photo.model.ts and backend/public/api/lib/Photo.php.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["photos"],
+  "required": ["photos", "restricted"],
   "properties": {
     "photos": {
       "type": "array",
       "items": { "$ref": "#/$defs/Photo" }
-    }
+    },
+    "restricted": { "type": "boolean", "description": "True when only photos shared through photo share links are included (the gallery asks for the event PIN)." }
   },
   "$defs": {
     "Photo": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "filename", "url", "downloadUrl", "thumbnailUrl", "takenAt", "size", "width", "height", "contentType", "revision", "originalIds", "collageId"],
+      "required": ["id", "filename", "url", "downloadUrl", "thumbnailUrl", "takenAt", "size", "width", "height", "contentType", "revision", "originalIds", "collageId", "source", "mediaType", "revisionNumber", "revisions", "cameraOriginals"],
       "properties": {
-        "id": { "type": "string", "minLength": 1, "description": "Stable identifier; currently equal to filename. Used in deep links (?photo=...)." },
+        "id": { "type": "string", "minLength": 1, "description": "Stable identifier: the filename for legacy (rclone) photos, the media UUID for GallerySync media. Used in /events/{slug}/photo/{id}." },
         "filename": { "type": "string", "minLength": 1 },
-        "url": { "type": "string", "description": "Site-relative URL of the original, full-size image, served by api/image.php (includes a ?v= revision)." },
-        "downloadUrl": { "type": "string", "description": "Site-relative URL that downloads the original image as an attachment." },
-        "thumbnailUrl": { "type": "string", "description": "Site-relative URL of a small gallery image (falls back to the original)." },
-        "takenAt": { "type": "string", "format": "date-time", "description": "UTC timestamp (file modification time preserved by rclone)." },
+        "url": { "type": "string", "description": "Site-relative URL of the full-size image (latest revision), served by api/image.php." },
+        "downloadUrl": { "type": "string", "description": "Site-relative URL that downloads the image as an attachment." },
+        "thumbnailUrl": { "type": "string", "description": "Site-relative URL of a small gallery image (falls back to the full image)." },
+        "takenAt": { "type": "string", "format": "date-time", "description": "UTC capture time (legacy: file modification time preserved by rclone)." },
         "size": { "type": "integer", "minimum": 0, "description": "File size in bytes." },
         "width": { "type": "integer", "minimum": 1, "description": "Displayed width in pixels." },
         "height": { "type": "integer", "minimum": 1, "description": "Displayed height in pixels." },
-        "contentType": { "enum": ["image/jpeg", "image/png"] },
-        "revision": { "type": "string", "minLength": 1, "description": "Changes whenever the file changes." },
-        "originalIds": { "type": "array", "items": { "type": "string" }, "description": "For a collage: ids of the single photos it was made from, oldest first. Empty otherwise." },
-        "collageId": { "type": ["string", "null"], "description": "For an original photo: id of its collage (the gallery hides originals). Null otherwise." }
+        "contentType": { "enum": ["image/jpeg", "image/png", "image/gif"] },
+        "revision": { "type": "string", "minLength": 1, "description": "Opaque; changes whenever the displayed file changes." },
+        "originalIds": { "type": "array", "items": { "type": "string" }, "description": "For a collage: ids of the photos it was made from (capture job components for GallerySync, oldest first / component order). Empty otherwise." },
+        "collageId": { "type": ["string", "null"], "description": "For an original/component photo: id of its collage (the gallery hides these). Null otherwise." },
+        "source": { "enum": ["legacy", "gallerysync"], "description": "legacy = file synced by rclone (filename identity, heuristic collages); gallerysync = uploaded with metadata." },
+        "mediaType": { "type": ["string", "null"], "description": "Normalized media type for GallerySync media (image, collage, animation, video, multicamera); null for legacy photos." },
+        "revisionNumber": { "type": ["integer", "null"], "minimum": 0, "description": "Revision shown (the highest processed revision); null for legacy photos." },
+        "revisions": { "type": "array", "items": { "$ref": "#/$defs/PhotoFile" }, "description": "All processed revisions, newest first (GallerySync only)." },
+        "cameraOriginals": { "type": "array", "items": { "$ref": "#/$defs/PhotoFile" }, "description": "Unprocessed camera originals (GallerySync only)." }
+      }
+    },
+    "PhotoFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "role", "filename", "url", "downloadUrl", "thumbnailUrl", "width", "height", "size", "contentType"],
+      "properties": {
+        "revision": { "type": ["integer", "null"], "minimum": 0, "description": "Processed revision number; null for camera originals." },
+        "role": { "enum": ["processed", "original"] },
+        "filename": { "type": "string" },
+        "url": { "type": "string" },
+        "downloadUrl": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "size": { "type": "integer", "minimum": 0 },
+        "contentType": { "enum": ["image/jpeg", "image/png", "image/gif"] }
       }
     }
   }

@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Photoz;
 
 /**
- * Endpoint logic. Each method maps a Request to a Response; the thin files in api/*.php
- * only build the Request and send the result.
+ * Endpoint logic for the browser API. Each method maps a Request to a Response; the thin files in
+ * api/*.php only build the Request and send the result. (The photo booth API is GallerySyncApi.)
  *
- * Access model: every photo belongs to an event; viewing an event's photos (listing, originals,
- * downloads, thumbnails) requires the event's PIN or the admin PIN, remembered in a signed
- * session cookie. Editing and deleting events requires the admin PIN.
+ * Access model (see Access): every photo belongs to an event; viewing an event's photos needs the
+ * event PIN, an event-wide share link (when event sharing is enabled), or the admin PIN. Photo share
+ * links always grant access to the linked photo and the photos shown with it. Editing, deleting and
+ * revoking need the admin PIN. Every check runs on the server for every request.
  */
 final class Api
 {
@@ -22,10 +23,12 @@ final class Api
         private readonly Thumbnailer $thumbnailer,
         private readonly EventStore $events,
         private readonly PinGuard $pinGuard,
+        private readonly ?PinGuard $shareGuard = null,
+        private readonly ?DeviceRegistry $devices = null,
     ) {
     }
 
-    /** GET api/events.php — all events (newest first) plus what this browser has unlocked. */
+    /** GET api/events.php — events (newest first) this browser may know about, plus its sign-ins. */
     public function listEvents(Request $request): Response
     {
         if ($error = $this->requireMethod($request, ['GET', 'HEAD'])) {
@@ -36,84 +39,73 @@ final class Api
             return $catalog;
         }
         $session = $this->sessionFor($request);
-        $now = $request->time();
-        $admin = $session->isAdmin($now);
+        $access = new Access($session, $catalog, $request->time());
+        $admin = $access->isAdmin();
 
         $active = $catalog->activeEvent()?->id;
-        // Guests only learn about the current event and the events they unlocked; the archive is for admins.
-        $visible = array_values(array_filter(
-            $catalog->events,
-            fn (Event $event): bool => $admin || $event->id === $active || self::canView($session, $event, $now),
-        ));
-        $events = array_map(function (Event $event) use ($catalog, $session, $now, $admin): array {
-            $photos = $catalog->photos($event->id);
-            // Count gallery items: a collage counts once, its originals are hidden behind it.
-            $originals = array_sum(array_map('count', CollageGrouper::group($photos, $this->config->collageWindowSeconds)));
-            $item = [
-                'id' => $event->id,
-                'name' => $event->name,
-                'start' => self::iso($event->start),
-                'end' => self::iso($event->end),
-                'photoCount' => count($photos) - $originals,
-                'firstPhotoAt' => $photos === [] ? null : self::iso($photos[array_key_last($photos)]->modifiedAt),
-                'lastPhotoAt' => $photos === [] ? null : self::iso($photos[0]->modifiedAt),
-                'unlocked' => self::canView($session, $event, $now),
-                'open' => $event->pin === '',
-            ];
-            if ($admin) {
-                $item['pin'] = $event->pin;
+        // Guests only learn about the current event and the events they have access to; the archive is for admins.
+        $items = [];
+        foreach ($catalog->events as $event) {
+            $level = $access->eventAccess($event);
+            if (!$admin && $event->id !== $active && $level === 'none') {
+                continue;
             }
-
-            return $item;
-        }, $visible);
+            $items[] = $this->eventItem($catalog, $event, $level);
+        }
 
         return Response::json(200, [
             'activeEventId' => $active,
             'admin' => $admin,
             'adminExpiresAt' => $admin ? self::iso($session->adminUntil) : null,
-            'unlockedEventIds' => $session->unlockedEventIds($now),
+            'unlockedEventIds' => $access->guestEventIds(),
             'unassignedPhotoCount' => $admin ? count($catalog->unassigned) : 0,
-            'events' => $events,
+            'events' => $items,
         ], ['Cache-Control' => 'no-store']);
     }
 
-    /** GET api/photos.php?event={id} — an event's photos, with ETag support. */
+    /**
+     * GET api/photos.php?event={id|slug} — an event's photos, with ETag support. Photo-only guests
+     * (photo share links) get just their photos with "restricted": true.
+     */
     public function listPhotos(Request $request): Response
     {
         if ($error = $this->requireMethod($request, ['GET', 'HEAD'])) {
             return $error;
         }
-        $eventId = self::positiveInt($request->query['event'] ?? null);
-        if ($eventId === null) {
+        $ref = $request->query['event'] ?? null;
+        if (!is_string($ref) || !preg_match('/^[a-z0-9][a-z0-9-]{0,79}$/i', $ref)) {
             return Response::error(400, 'invalid_request', 'An event id is required.');
         }
         $catalog = $this->catalog();
         if ($catalog instanceof Response) {
             return $catalog;
         }
-        $event = $catalog->event($eventId);
+        $event = $catalog->eventByRef($ref);
         if ($event === null) {
             return Response::error(404, 'event_not_found', 'This event does not exist.');
         }
-        if (!self::canView($this->sessionFor($request), $event, $request->time())) {
-            return Response::error(401, 'locked', 'Enter the PIN to see these photos.');
+        $access = new Access($this->sessionFor($request), $catalog, $request->time());
+        $photos = $catalog->photos($event->id);
+        $restricted = !$access->canViewEvent($event);
+        if ($restricted) {
+            $allowed = array_flip($access->photoKeys($event));
+            if ($allowed === []) {
+                return Response::error(401, 'locked', 'Enter the PIN to see these photos.');
+            }
+            $photos = array_values(array_filter($photos, static fn (Photo $p): bool => isset($allowed[$p->id])));
         }
 
-        $photos = $catalog->photos($eventId);
-        $originalsByCollage = CollageGrouper::group($photos, $this->config->collageWindowSeconds);
-        $collageOf = [];
-        foreach ($originalsByCollage as $collage => $originals) {
-            foreach ($originals as $original) {
-                $collageOf[$original] = $collage;
-            }
-        }
-        $payload = ['photos' => array_map(
-            fn (Photo $p): array => $p->toApi($this->config, $originalsByCollage[$p->filename] ?? [], $collageOf[$p->filename] ?? null),
-            $photos,
-        )];
+        $relations = $catalog->relations($event->id);
+        $payload = [
+            'photos' => array_map(
+                fn (Photo $p): array => $p->toApi($this->config, $relations['originals'][$p->id] ?? [], $relations['collageOf'][$p->id] ?? null),
+                $photos,
+            ),
+            'restricted' => $restricted,
+        ];
         $response = Response::json(200, $payload);
         $etag = '"' . substr(hash('sha256', $response->body), 0, 32) . '"';
-        // Private: the listing depends on the visitor's PIN unlock. Revalidate on every poll.
+        // Private: the listing depends on the visitor's access. Revalidate on every poll.
         $headers = ['ETag' => $etag, 'Cache-Control' => 'private, no-cache'];
 
         if ($request->ifNoneMatch !== null && self::etagMatches($request->ifNoneMatch, $etag)) {
@@ -123,45 +115,61 @@ final class Api
         return new Response(200, $response->headers + $headers, $response->body);
     }
 
-    /** GET api/locate.php?photo={filename} — which event a photo belongs to (for QR links). */
+    /**
+     * GET api/locate.php?photo={filename or id} — which event a photo belongs to (legacy QR links
+     * /?photo={filename}). Also finds GallerySync media by an uploaded file name.
+     */
     public function locate(Request $request): Response
     {
         if ($error = $this->requireMethod($request, ['GET', 'HEAD'])) {
             return $error;
         }
-        $filename = $request->query['photo'] ?? null;
-        if (!$this->library->isSafeFilename($filename)) {
+        $wanted = $request->query['photo'] ?? null;
+        $uuid = MetadataRules::uuid($wanted);
+        if (!$this->library->isSafeFilename($wanted) && $uuid === null) {
             return Response::error(400, 'invalid_photo', 'The photo name is not valid.');
         }
         $catalog = $this->catalog();
         if ($catalog instanceof Response) {
             return $catalog;
         }
-        $eventId = $catalog->eventIdForPhoto($filename);
-        if ($eventId === null) {
-            // Same lenient matching as the frontend (letter case and extension differences).
-            $stem = static fn (string $name): string => (string) preg_replace('/\.(jpe?g|png)$/', '', strtolower($name));
-            foreach ($catalog->photosByEvent as $id => $photos) {
+        $wanted = $uuid ?? (string) $wanted;
+        $stem = static fn (string $name): string => (string) preg_replace('/\.(jpe?g|png|gif)$/', '', strtolower($name));
+        $found = null;
+        foreach ([true, false] as $exact) {
+            foreach ($catalog->photosByEvent as $eventId => $photos) {
                 foreach ($photos as $photo) {
-                    if ($stem($photo->filename) === $stem($filename)) {
-                        $eventId = $id;
-                        break 2;
+                    $names = [$photo->id, ...array_map(static fn (MediaFile $f): string => $f->filename, $photo->media === null ? [] : [...array_values($photo->media->revisions), ...$photo->media->originals])];
+                    foreach ($names as $name) {
+                        if ($exact ? $name === $wanted : $stem($name) === $stem($wanted)) {
+                            $found ??= [$eventId, $photo->id];
+                        }
                     }
                 }
             }
+            if ($found === null && isset($catalog->legacyAliases[$wanted])) {
+                $id = $catalog->legacyAliases[$wanted];
+                $eventId = $catalog->eventIdForPhoto($id);
+                $found = $eventId === null ? null : [$eventId, $id];
+            }
+            if ($found !== null) {
+                break;
+            }
         }
+        if ($found === null) {
+            return Response::error(404, 'photo_not_found', 'The photo was not found or is not ready yet.');
+        }
+        $event = $catalog->event($found[0]);
 
-        return $eventId === null
-            ? Response::error(404, 'photo_not_found', 'The photo was not found or is not ready yet.')
-            : Response::json(200, ['eventId' => $eventId], ['Cache-Control' => 'no-store']);
+        return Response::json(200, ['eventId' => $found[0], 'slug' => $event?->slug ?? '', 'photoId' => $found[1]], ['Cache-Control' => 'no-store']);
     }
 
     /**
      * GET  api/session.php — what this browser has unlocked.
-     * POST api/session.php {"pin": "1234", "eventId": 5} — guest sign-in: only that event's PIN works.
+     * POST api/session.php {"pin": "123456", "eventId": 5} — guest sign-in: only that event's PIN works.
      * POST api/session.php {"pin": "1234", "admin": true} — admin sign-in: only the admin PIN works.
-     * POST api/session.php {"action": "lock"} — end the admin session (guest unlocks stay).
-     * POST api/session.php {"action": "forget", "eventId": 5} — guest sign-out of one event.
+     * POST api/session.php {"action": "lock"} — end the admin session (guest sign-ins stay).
+     * POST api/session.php {"action": "forget", "eventId": 5} — guest sign-out of one event (PIN and share links).
      */
     public function session(Request $request): Response
     {
@@ -188,7 +196,9 @@ final class Api
             if ($forgetId === null) {
                 return Response::error(400, 'invalid_request', 'An event id is required.');
             }
-            $session = $session->withoutEvent($forgetId);
+            $catalog = $this->catalog();
+            $tokenIds = $catalog instanceof Response ? [] : (new Access($session, $catalog, $now))->tokenIdsForEvent($forgetId);
+            $session = $session->withoutEvent($forgetId, $tokenIds);
 
             return $this->withCookie($this->sessionResponse($session, $now), $session, $request);
         }
@@ -216,7 +226,7 @@ final class Api
 
                     return false;
                 }
-                $unlocked = ['admin', $now + $this->config->adminSessionMinutes * 60];
+                $unlocked = ['admin', $now + $this->config->adminSessionMinutes * 60, 0];
 
                 return true;
             }
@@ -224,8 +234,9 @@ final class Api
             if ($event === null || $event->pin === '' || !hash_equals($event->pin, $pin)) {
                 return false;
             }
-            // Guest unlocks don't expire in practice (eventSessionDays, default 400 = browser cookie limit).
-            $unlocked = [$event->id, $now + $this->config->eventSessionDays * 86400];
+            // Guest sign-ins don't expire in practice (eventSessionDays, default 400 = browser cookie limit),
+            // but end when the event's PIN changes (auth generation).
+            $unlocked = [$event->id, $now + $this->config->eventSessionDays * 86400, $event->authGeneration];
 
             return true;
         });
@@ -239,7 +250,7 @@ final class Api
         if ($result !== 'ok' || $unlocked === null) {
             return Response::error(403, 'wrong_pin', 'That PIN is not correct.');
         }
-        $session = $unlocked[0] === 'admin' ? $session->withAdmin($unlocked[1]) : $session->withEvent($unlocked[0], $unlocked[1]);
+        $session = $unlocked[0] === 'admin' ? $session->withAdmin($unlocked[1]) : $session->withEvent($unlocked[0], $unlocked[1], $unlocked[2]);
 
         return $this->withCookie($this->sessionResponse($session, $now), $session, $request);
     }
@@ -259,13 +270,29 @@ final class Api
     }
 
     /**
-     * POST api/event.php {"id": 5, "action": "update", "name": "...", "start": ISO, "end": ISO}
-     * POST api/event.php {"id": 5, "action": "delete"} — deletes the event and its photo files.
-     * Admin only.
+     * GET  api/event.php?ref={id|slug|old slug} — resolves an event URL: {"id", "slug"} (public; the slug is in the URL).
+     * POST api/event.php {"id": 5, "action": "update", "name", "start", "end", "pin"?, "slug"?, "sharing"?}
+     * POST api/event.php {"id": 5, "action": "delete"} — deletes the event and its photos.
+     * POST is admin only.
      */
     public function changeEvent(Request $request): Response
     {
-        if ($error = $this->requireMethod($request, ['POST'])) {
+        if ($request->method === 'GET' || $request->method === 'HEAD') {
+            $ref = $request->query['ref'] ?? null;
+            if (!is_string($ref) || !preg_match('/^[a-z0-9][a-z0-9-]{0,79}$/i', $ref)) {
+                return Response::error(400, 'invalid_request', 'An event reference is required.');
+            }
+            $catalog = $this->catalog();
+            if ($catalog instanceof Response) {
+                return $catalog;
+            }
+            $event = $catalog->eventByRef($ref);
+
+            return $event === null
+                ? Response::error(404, 'event_not_found', 'This event does not exist.')
+                : Response::json(200, ['id' => $event->id, 'slug' => $event->slug], ['Cache-Control' => 'no-store']);
+        }
+        if ($error = $this->requireMethod($request, ['GET', 'HEAD', 'POST'])) {
             return $error;
         }
         if (!$this->sessionFor($request)->isAdmin($request->time())) {
@@ -283,7 +310,11 @@ final class Api
             } catch (MediaUnavailableException) {
                 return Response::error(503, 'media_unavailable', 'The photo gallery is temporarily unavailable.');
             }
-            $deleted = $this->events->delete($id, $photos, $this->fileDeleter());
+            $catalog = $this->catalog();
+            foreach ($catalog instanceof EventCatalog ? $catalog->photos($id) : [] as $photo) {
+                $this->thumbnailer->forget($photo);
+            }
+            $deleted = $this->events->delete($id, $photos, $this->fileDeleter(), $this->contentHasher());
 
             return $deleted === null
                 ? Response::error(404, 'event_not_found', 'This event does not exist.')
@@ -301,19 +332,32 @@ final class Api
         }
         $pin = $data['pin'] ?? null;
         // An empty PIN makes the event open: anyone with the link can see it.
-        if ($pin !== null && (!is_string($pin) || ($pin !== '' && !preg_match('/^\d{4,12}$/', $pin)) || $pin === $this->config->adminPin)) {
+        if ($pin !== null && !$this->validEventPin($pin, true)) {
             return Response::error(400, 'invalid_request', 'The event PIN must be empty or 4 to 12 digits and differ from the admin PIN.');
         }
-        $event = $this->events->update($id, $name, $start, $end, $pin);
+        $slug = $data['slug'] ?? null;
+        if ($slug !== null && !is_string($slug)) {
+            return Response::error(400, 'invalid_request', 'The URL name must be text.');
+        }
+        $sharing = $data['sharing'] ?? null;
+        if ($sharing !== null && !is_bool($sharing)) {
+            return Response::error(400, 'invalid_request', 'sharing must be true or false.');
+        }
+        try {
+            $event = $this->events->update($id, $name, $start, $end, $pin, $slug === null ? null : Slugs::normalize($slug), $sharing);
+        } catch (\InvalidArgumentException $e) {
+            return Response::error(400, 'invalid_request', $e->getMessage());
+        }
 
         return $event === null
             ? Response::error(404, 'event_not_found', 'This event does not exist.')
-            : Response::json(200, ['id' => $event->id], ['Cache-Control' => 'no-store']);
+            : Response::json(200, ['id' => $event->id, 'slug' => $event->slug], ['Cache-Control' => 'no-store']);
     }
 
     /**
-     * POST api/photo.php {"photo": "<filename>", "action": "delete"} — admin only.
-     * Deletes one photo; deleting a collage also deletes its original photos.
+     * POST api/photo.php {"photo": "<id>", "action": "delete"} — admin only.
+     * Deletes one photo; deleting a collage also deletes its original photos (for GallerySync media:
+     * the whole capture job). Deletions are remembered so sync can never bring them back.
      */
     public function changePhoto(Request $request): Response
     {
@@ -324,37 +368,120 @@ final class Api
             return Response::error(403, 'forbidden', 'Enter the admin PIN to delete photos.');
         }
         $data = $request->json();
-        $filename = $data['photo'] ?? null;
-        if ($data === null || ($data['action'] ?? null) !== 'delete' || !$this->library->isSafeFilename($filename)) {
-            return Response::error(400, 'invalid_request', 'Expected {"photo": "<filename>", "action": "delete"}.');
+        $key = $data['photo'] ?? null;
+        if ($data === null || ($data['action'] ?? null) !== 'delete' || (!$this->library->isSafeFilename($key) && MetadataRules::uuid($key) !== $key)) {
+            return Response::error(400, 'invalid_request', 'Expected {"photo": "<id>", "action": "delete"}.');
         }
         $catalog = $this->catalog();
         if ($catalog instanceof Response) {
             return $catalog;
         }
-        $eventId = $catalog->eventIdForPhoto($filename);
-        if ($eventId === null) {
+        $eventId = $catalog->eventIdForPhoto($key);
+        $photo = $catalog->photo($key);
+        if ($eventId === null || $photo === null) {
             return Response::error(404, 'photo_not_found', 'The photo was not found.');
         }
-        $eventPhotos = $catalog->photos($eventId);
-        $names = [$filename, ...(CollageGrouper::group($eventPhotos, $this->config->collageWindowSeconds)[$filename] ?? [])];
-        $targets = array_values(array_filter($eventPhotos, static fn (Photo $p): bool => in_array($p->filename, $names, true)));
-
-        $deleted = $this->events->deletePhotos($targets, $this->fileDeleter());
+        $relations = $catalog->relations($eventId);
+        $byKey = [];
+        foreach ($catalog->photos($eventId) as $p) {
+            $byKey[$p->id] = $p;
+        }
+        $targets = array_values(array_filter(array_map(static fn (string $k): ?Photo => $byKey[$k] ?? null, [$key, ...($relations['originals'][$key] ?? [])])));
+        $legacy = array_values(array_filter($targets, static fn (Photo $p): bool => $p->media === null));
+        $synced = [];
+        if ($photo->media !== null) {
+            $collage = ($relations['originals'][$key] ?? []) !== [] || in_array($photo->media->type, ['collage', 'animation', 'multicamera'], true);
+            $synced[] = $collage ? ['job', $photo->media->job] : ['media', $photo->id];
+        }
+        foreach ($targets as $target) {
+            $this->thumbnailer->forget($target);
+        }
+        $deleted = $this->events->deletePhotos($legacy, $synced, $this->fileDeleter(), $request->time());
 
         return Response::json(200, ['deletedPhotos' => $deleted], ['Cache-Control' => 'no-store']);
     }
 
-    /** @return \Closure(Photo): void deletes a validated photo file directly inside mediaDir only */
-    private function fileDeleter(): \Closure
+    /**
+     * POST api/share.php — share links (bearer tokens in URLs):
+     *   {"token": "..."}                                        open a share link: sets guest access, returns where it points
+     *   {"action": "issue", "type": "photo", "photo": "<id>"}   share link for a photo (anyone who can see it)
+     *   {"action": "issue", "type": "event", "eventId": 5}      share link for an event (event-wide access + sharing enabled)
+     *   {"action": "revoke", "scope": "event", "eventId": 5, "includePhotos": false, "pin": "" }   admin
+     *   {"action": "revoke", "scope": "photo", "photo": "<id>"}                                   admin
+     */
+    public function share(Request $request): Response
     {
-        $mediaDir = realpath($this->config->mediaDir);
+        if ($error = $this->requireMethod($request, ['POST'])) {
+            return $error;
+        }
+        $data = $request->json();
+        if ($data === null) {
+            return Response::error(400, 'invalid_request', 'Expected a JSON request.');
+        }
+        $catalog = $this->catalog();
+        if ($catalog instanceof Response) {
+            return $catalog;
+        }
+        $session = $this->sessionFor($request);
+        $now = $request->time();
+        $access = new Access($session, $catalog, $now);
 
-        return static function (Photo $photo) use ($mediaDir): void {
-            if ($mediaDir !== false && dirname($photo->path) === $mediaDir && is_file($photo->path) && !is_link($photo->path)) {
-                @unlink($photo->path);
-            }
+        return match ($data['action'] ?? 'open') {
+            'open' => $this->openShareLink($request, $data, $catalog, $session),
+            'issue' => $this->issueShareLink($data, $catalog, $access, $now),
+            'revoke' => $this->revokeShareLinks($data, $catalog, $access, $now),
+            default => Response::error(400, 'invalid_request', 'Unknown action.'),
         };
+    }
+
+    /**
+     * GET  api/devices.php — photo booths allowed to upload (admin only).
+     * POST api/devices.php {"action": "create", "name": "Booth 1", "deviceId"?: "..."} — returns the credential once.
+     * POST api/devices.php {"action": "rotate"|"enable"|"disable"|"delete", "id": "..."}
+     */
+    public function devices(Request $request): Response
+    {
+        if ($error = $this->requireMethod($request, ['GET', 'HEAD', 'POST'])) {
+            return $error;
+        }
+        if (!$this->sessionFor($request)->isAdmin($request->time()) || $this->devices === null) {
+            return Response::error(403, 'forbidden', 'Enter the admin PIN to manage photo booths.');
+        }
+        $list = fn (array $extra = []): Response => Response::json(200, ['devices' => $this->devices->list(), ...$extra], ['Cache-Control' => 'no-store']);
+        if ($request->method !== 'POST') {
+            return $list();
+        }
+        $data = $request->json();
+        $action = $data['action'] ?? null;
+        if ($action === 'create') {
+            $name = is_string($data['name'] ?? null) ? trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $data['name'])) : '';
+            $deviceId = ($data['deviceId'] ?? '') === '' ? null : MetadataRules::deviceId($data['deviceId']);
+            if ($name === '' || mb_strlen($name) > 60 || (($data['deviceId'] ?? '') !== '' && $deviceId === null)) {
+                return Response::error(400, 'invalid_request', 'Enter a name (up to 60 characters). A device id must be a UUID or use a-z, 0-9, ".", "_" and "-".');
+            }
+            $created = $this->devices->create($name, $deviceId, $request->time());
+            if ($created === null) {
+                return Response::error(400, 'invalid_request', 'A photo booth with this device id already exists.');
+            }
+
+            return $list(['credential' => ['deviceId' => $created[0]['id'], 'token' => $created[1]]]);
+        }
+        $id = is_string($data['id'] ?? null) ? $data['id'] : '';
+        $ok = match ($action) {
+            'rotate' => ($token = $this->devices->rotate($id, $request->time())) !== null,
+            'enable' => $this->devices->setEnabled($id, true),
+            'disable' => $this->devices->setEnabled($id, false),
+            'delete' => $this->devices->delete($id),
+            default => null,
+        };
+        if ($ok === null) {
+            return Response::error(400, 'invalid_request', 'Unknown action.');
+        }
+        if (!$ok) {
+            return Response::error(404, 'device_not_found', 'This photo booth does not exist.');
+        }
+
+        return $list($action === 'rotate' ? ['credential' => ['deviceId' => $id, 'token' => $token ?? '']] : []);
     }
 
     /**
@@ -387,7 +514,7 @@ final class Api
         return Response::json(200, Settings::current($updated), ['Cache-Control' => 'no-store']);
     }
 
-    /** GET api/image.php?photo={filename}&v={revision} — the original image, for viewing. */
+    /** GET api/image.php?photo={id}&v={revision} or &file={sha256} — the image, for viewing. */
     public function image(Request $request): Response
     {
         $photo = $this->authorizedPhoto($request);
@@ -398,7 +525,7 @@ final class Api
         return $this->original($photo);
     }
 
-    /** GET api/download.php?photo={filename}&v={revision} — the original image as an attachment. */
+    /** GET api/download.php?photo={id}&… — the image as an attachment. */
     public function download(Request $request): Response
     {
         $photo = $this->authorizedPhoto($request);
@@ -419,7 +546,7 @@ final class Api
         ], file: $photo->path);
     }
 
-    /** GET api/thumbnail.php?photo={filename}&v={revision} — cached gallery thumbnail. */
+    /** GET api/thumbnail.php?photo={id}&… — cached gallery thumbnail. */
     public function thumbnail(Request $request): Response
     {
         $photo = $this->authorizedPhoto($request);
@@ -460,6 +587,195 @@ final class Api
         return false;
     }
 
+    /** @param 'admin'|'open'|'pin'|'share'|'photo'|'none' $level */
+    private function eventItem(EventCatalog $catalog, Event $event, string $level): array
+    {
+        $photos = $catalog->photos($event->id);
+        $admin = $level === 'admin';
+        $item = [
+            'id' => $event->id,
+            'name' => $event->name,
+            'slug' => $event->slug,
+            'start' => self::iso($event->start),
+            'end' => self::iso($event->end),
+            'photoCount' => $catalog->galleryCount($event->id),
+            'firstPhotoAt' => $photos === [] ? null : self::iso($photos[array_key_last($photos)]->modifiedAt),
+            'lastPhotoAt' => $photos === [] ? null : self::iso($photos[0]->modifiedAt),
+            'unlocked' => in_array($level, ['admin', 'open', 'pin', 'share'], true),
+            'open' => $event->pin === '',
+            'sharing' => $event->sharing,
+            'access' => $level,
+        ];
+        // The PIN is for admins, and for guests with event-wide access while event sharing is enabled.
+        if ($admin || ($event->sharing && in_array($level, ['pin', 'share'], true))) {
+            $item['pin'] = $event->pin;
+        }
+        if ($admin) {
+            $item['slugs'] = $event->slugs;
+        }
+
+        return $item;
+    }
+
+    /** @param array<string, mixed> $data */
+    private function openShareLink(Request $request, array $data, EventCatalog $catalog, Session $session): Response
+    {
+        $token = $data['token'] ?? null;
+        $record = null;
+        $hash = ShareTokens::isWellFormed($token) ? ShareTokens::hash((string) $token) : null;
+        $guard = $this->shareGuard ?? PinGuard::forShareTokens($this->config);
+        $result = $guard->attempt($request->ip, $request->time(), function () use ($catalog, $hash, &$record): bool {
+            if ($hash === null) {
+                return false; // only malformed tokens count as failures
+            }
+            // Unknown well-formed tokens are normal (QR codes of photos not uploaded yet, polled by waiting
+            // guests, often many behind one Wi-Fi) and 256-bit tokens can't be guessed, so they aren't counted.
+            $found = $catalog->token(ShareTokens::idForHash($hash));
+            if ($found !== null && hash_equals((string) $found['hash'], $hash)) {
+                $record = $found;
+            }
+
+            return true;
+        });
+        if ($result === 'blocked') {
+            return Response::error(429, 'too_many_attempts', 'Too many attempts. Please wait a while and try again.');
+        }
+        if ($record === null) {
+            // Unknown: possibly a QR code from an offline booth whose photo has not been uploaded yet.
+            return Response::error(404, 'token_not_found', 'This photo is not available yet.');
+        }
+        if (($record['revokedAt'] ?? null) !== null) {
+            return Response::error(410, 'token_revoked', 'This share link is no longer valid.');
+        }
+        $eventId = $catalog->tokenEventId($record);
+        $event = $eventId === null ? null : $catalog->event($eventId);
+        $photoId = null;
+        if (($record['type'] ?? '') === 'photo') {
+            $key = (string) $record['media'];
+            $photoId = $eventId === null ? null : ($catalog->relations($eventId)['collageOf'][$key] ?? $key);
+            if ($photoId !== null && $catalog->photo($photoId) === null) {
+                $photoId = null;
+            }
+            if ($event !== null && $photoId === null) {
+                return Response::error(404, 'token_not_found', 'This photo is not available yet.');
+            }
+        }
+        if ($event === null) {
+            return Response::error(410, 'token_revoked', 'This share link is no longer valid.');
+        }
+        $session = $session->withToken(ShareTokens::idForHash((string) $hash), $request->time() + $this->config->eventSessionDays * 86400, $event->authGeneration);
+        $level = (new Access($session, $catalog, $request->time()))->eventAccess($event);
+        $grant = match ($level) {
+            'admin', 'open', 'pin', 'share' => 'event',
+            'photo' => 'photo',
+            default => 'none',
+        };
+
+        return $this->withCookie(Response::json(200, [
+            'type' => $record['type'],
+            'eventId' => $event->id,
+            'slug' => $event->slug,
+            'photoId' => $photoId,
+            'access' => $grant,
+        ], ['Cache-Control' => 'no-store']), $session, $request);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function issueShareLink(array $data, EventCatalog $catalog, Access $access, int $now): Response
+    {
+        $secret = hash_hmac('sha256', 'photoz-share-secret', $this->key());
+        if (($data['type'] ?? null) === 'event') {
+            $event = $catalog->event((int) (self::positiveInt($data['eventId'] ?? null) ?? 0));
+            if ($event === null) {
+                return Response::error(404, 'event_not_found', 'This event does not exist.');
+            }
+            if (!$access->canViewEvent($event)) {
+                return Response::error(403, 'forbidden', 'You need access to this event to share it.');
+            }
+            if (!$event->sharing) {
+                return Response::error(403, 'sharing_disabled', 'Sharing is turned off for this event.');
+            }
+            $token = $this->events->issueToken('event', (string) $event->id, $event->id, $secret, $now);
+
+            return Response::json(200, ['token' => $token, 'url' => 'events/' . rawurlencode($event->slug) . '?token=' . $token], ['Cache-Control' => 'no-store']);
+        }
+        $key = $data['photo'] ?? null;
+        $eventId = is_string($key) ? $catalog->eventIdForPhoto($key) : null;
+        $event = $eventId === null ? null : $catalog->event($eventId);
+        if ($event === null || !is_string($key)) {
+            return Response::error(404, 'photo_not_found', 'The photo was not found.');
+        }
+        if (!$access->canViewPhoto($event, $key)) {
+            return Response::error(401, 'locked', 'Enter the PIN to share this photo.');
+        }
+        $token = $this->events->issueToken('photo', $key, $event->id, $secret, $now);
+
+        return Response::json(200, [
+            'token' => $token,
+            'url' => 'events/' . rawurlencode($event->slug) . '/photo/' . rawurlencode($key) . '?token=' . $token,
+        ], ['Cache-Control' => 'no-store']);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function revokeShareLinks(array $data, EventCatalog $catalog, Access $access, int $now): Response
+    {
+        if (!$access->isAdmin()) {
+            return Response::error(403, 'forbidden', 'Enter the admin PIN to revoke share links.');
+        }
+        if (($data['scope'] ?? null) === 'photo') {
+            $key = $data['photo'] ?? null;
+            if (!is_string($key) || $catalog->eventIdForPhoto($key) === null) {
+                return Response::error(404, 'photo_not_found', 'The photo was not found.');
+            }
+            $revoked = $this->events->revokePhotoTokens($catalog->relatedKeys($key), $now);
+
+            return Response::json(200, ['revokedTokens' => $revoked], ['Cache-Control' => 'no-store']);
+        }
+        if (($data['scope'] ?? null) !== 'event') {
+            return Response::error(400, 'invalid_request', 'Unknown scope.');
+        }
+        $eventId = self::positiveInt($data['eventId'] ?? null);
+        $event = $eventId === null ? null : $catalog->event($eventId);
+        if ($event === null) {
+            return Response::error(404, 'event_not_found', 'This event does not exist.');
+        }
+        $pin = $data['pin'] ?? '';
+        if (!is_string($pin) || ($pin !== '' && !$this->validEventPin($pin, false))) {
+            return Response::error(400, 'invalid_request', 'The new PIN must be 4 to 12 digits and differ from the admin PIN.');
+        }
+        $keys = array_map(static fn (Photo $p): string => $p->id, $catalog->photos($event->id));
+        $updated = $this->events->revokeEventTokens($event->id, ($data['includePhotos'] ?? false) === true, $pin === '' ? null : $pin, $keys, $now);
+
+        return Response::json(200, ['id' => $event->id, 'pinChanged' => $updated !== null && $updated->pin !== $event->pin], ['Cache-Control' => 'no-store']);
+    }
+
+    private function validEventPin(mixed $pin, bool $allowEmpty): bool
+    {
+        if (!is_string($pin) || $pin === $this->config->adminPin) {
+            return false;
+        }
+
+        return ($allowEmpty && $pin === '') || (bool) preg_match('/^\d{4,12}$/', $pin);
+    }
+
+    /** @return \Closure(Photo): void deletes a validated photo file directly inside mediaDir only */
+    private function fileDeleter(): \Closure
+    {
+        $mediaDir = realpath($this->config->mediaDir);
+
+        return static function (Photo $photo) use ($mediaDir): void {
+            if ($photo->media === null && $mediaDir !== false && dirname($photo->path) === $mediaDir && is_file($photo->path) && !is_link($photo->path)) {
+                @unlink($photo->path);
+            }
+        };
+    }
+
+    /** @return \Closure(Photo): ?string */
+    private function contentHasher(): \Closure
+    {
+        return fn (Photo $photo): ?string => $this->library->contentHash($photo);
+    }
+
     private function original(Photo $photo): Response
     {
         return new Response(200, [
@@ -473,7 +789,7 @@ final class Api
     private function catalog(): EventCatalog|Response
     {
         try {
-            return $this->events->reconcile($this->library->listPhotos());
+            return $this->events->reconcile($this->library->listPhotos(), $this->contentHasher());
         } catch (MediaUnavailableException) {
             return Response::error(503, 'media_unavailable', 'The photo gallery is temporarily unavailable.');
         }
@@ -484,26 +800,44 @@ final class Api
         if ($error = $this->requireMethod($request, ['GET', 'HEAD'])) {
             return $error;
         }
-        $filename = $request->query['photo'] ?? null;
-        if (!$this->library->isSafeFilename($filename)) {
-            return Response::error(400, 'invalid_photo', 'The photo name is not valid.');
+        $key = $request->query['photo'] ?? null;
+        $uuid = MetadataRules::uuid($key);
+        if ($uuid !== null && $uuid === $key) {
+            $record = $this->events->mediaRecord($uuid);
+            $sha = $request->query['file'] ?? null;
+            $file = $record === null ? null : (is_string($sha) && $sha !== '' ? $record->file($sha) : $record->latest());
+            $photo = $record === null || $file === null ? null : Photo::fromMedia($record, $this->events->archive(), $file);
+            $event = $record === null ? null : $this->events->find($record->eventId);
+            if ($photo !== null && !is_file($photo->path)) {
+                $photo = null;
+            }
+        } else {
+            if (!$this->library->isSafeFilename($key)) {
+                return Response::error(400, 'invalid_photo', 'The photo name is not valid.');
+            }
+            $photo = $this->library->findPhoto($key);
+            $event = $photo === null ? null : $this->events->eventForPhoto($photo, $this->library->contentHash($photo));
         }
-        $photo = $this->library->findPhoto($filename);
-        $event = $photo === null ? null : $this->events->eventForPhoto($photo);
         if ($photo === null || $event === null) {
             return Response::error(404, 'photo_not_found', 'The photo was not found or is not ready yet.');
         }
-        if (!self::canView($this->sessionFor($request), $event, $request->time())) {
+        $session = $this->sessionFor($request);
+        if ($session->tokens === []) {
+            $allowed = (new Access($session, null, $request->time()))->canViewEvent($event);
+        } else {
+            // Share-link grants are checked against the full, current state (revocations, sharing policy).
+            $catalog = $this->catalog();
+            if ($catalog instanceof Response) {
+                return $catalog;
+            }
+            $current = $catalog->event($event->id);
+            $allowed = $current !== null && (new Access($session, $catalog, $request->time()))->canViewPhoto($current, $photo->id);
+        }
+        if (!$allowed) {
             return Response::error(401, 'locked', 'Enter the PIN to see this photo.');
         }
 
         return $photo;
-    }
-
-    /** Events without a PIN are open to everyone; the others need an unlock (or admin). */
-    private static function canView(Session $session, Event $event, int $now): bool
-    {
-        return $event->pin === '' || $session->canView($event->id, $now);
     }
 
     private function sessionFor(Request $request): Session
@@ -517,9 +851,11 @@ final class Api
 
     private function sessionResponse(Session $session, int $now): Response
     {
+        $catalog = $this->catalog();
+
         return Response::json(200, [
             'admin' => $session->isAdmin($now),
-            'unlockedEventIds' => $session->unlockedEventIds($now),
+            'unlockedEventIds' => $catalog instanceof EventCatalog ? (new Access($session, $catalog, $now))->guestEventIds() : [],
         ], ['Cache-Control' => 'no-store']);
     }
 

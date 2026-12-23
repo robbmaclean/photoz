@@ -2,15 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://photoz.robbmaclean.com/contracts/event-list.schema.json",
   "title": "EventList",
-  "description": "Response of GET api/events.php. Events (photo bursts) newest first. Admins get all events (with `pin`); everyone else gets only the current event and the events this browser unlocked. Mirrored by frontend/src/app/events/event.model.ts and Api::listEvents.",
+  "description": "Response of GET api/events.php. Events (photo bursts) newest first. Admins get all events (with `pin` and `slugs`); everyone else gets only the current event and the events this browser has any access to. Mirrored by frontend/src/app/events/event.model.ts and Api::listEvents.",
   "type": "object",
   "additionalProperties": false,
   "required": ["activeEventId", "admin", "adminExpiresAt", "unlockedEventIds", "unassignedPhotoCount", "events"],
   "properties": {
     "activeEventId": { "type": ["integer", "null"], "description": "Newest event (the default gallery), or null when there are no photos." },
     "admin": { "type": "boolean", "description": "True when this browser has unlocked the admin PIN." },
-    "adminExpiresAt": { "type": ["string", "null"], "format": "date-time", "description": "When admin mode ends (then the browser falls back to its guest unlocks). Null when not admin." },
-    "unlockedEventIds": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Events this browser signed in to with an event PIN (guest sign-ins; independent of admin mode)." },
+    "adminExpiresAt": { "type": ["string", "null"], "format": "date-time", "description": "When admin mode ends (then the browser falls back to its guest access). Null when not admin." },
+    "unlockedEventIds": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Events with event-wide guest access (event PIN or share link with sharing enabled), independent of admin mode." },
     "unassignedPhotoCount": { "type": "integer", "minimum": 0, "description": "Photos outside every event's range (only after manual edits). Always 0 for non-admins." },
     "events": { "type": "array", "items": { "$ref": "#/$defs/Event" } }
   },
@@ -18,18 +18,22 @@
     "Event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "start", "end", "photoCount", "firstPhotoAt", "lastPhotoAt", "unlocked", "open"],
+      "required": ["id", "name", "slug", "start", "end", "photoCount", "firstPhotoAt", "lastPhotoAt", "unlocked", "open", "sharing", "access"],
       "properties": {
-        "id": { "type": "integer", "minimum": 1, "description": "Incrementing id assigned when the event is created; used in /events/{id}." },
+        "id": { "type": "integer", "minimum": 1, "description": "Immutable id assigned when the event is created; /events/{id} keeps working." },
         "name": { "type": "string", "maxLength": 80, "description": "Empty unless an admin set one (the UI then shows e.g. \"Fall 2026\")." },
+        "slug": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", "description": "Current URL slug (/events/{slug}); defaults to the event date, e.g. 2026-12-22." },
+        "slugs": { "type": "array", "items": { "type": "string" }, "description": "Every slug the event ever had (permanent aliases, including the current one). Admins only." },
         "start": { "type": "string", "format": "date-time" },
         "end": { "type": "string", "format": "date-time" },
-        "photoCount": { "type": "integer", "minimum": 0, "description": "Gallery items: a collage counts once; its original photos are not counted separately." },
+        "photoCount": { "type": "integer", "minimum": 0, "description": "Gallery items: a collage counts once; its original photos and older revisions are not counted." },
         "firstPhotoAt": { "type": ["string", "null"], "format": "date-time" },
         "lastPhotoAt": { "type": ["string", "null"], "format": "date-time" },
-        "unlocked": { "type": "boolean", "description": "True when this browser may view the event's photos (always true for open events)." },
+        "unlocked": { "type": "boolean", "description": "True when this browser may view all of the event's photos (always true for open events and admins)." },
         "open": { "type": "boolean", "description": "True when the event has no PIN: anyone with the link can view it." },
-        "pin": { "type": "string", "pattern": "^([0-9]{4,12})?$", "description": "Event PIN (empty = open event); admin sessions only." }
+        "sharing": { "type": "boolean", "description": "Event sharing policy: share links grant event-wide access, Share Event and the PIN are shown." },
+        "access": { "enum": ["admin", "open", "pin", "share", "photo", "none"], "description": "How this browser can see the event: admin, open event, event PIN, event-wide share link, photo share links only, or nothing." },
+        "pin": { "type": "string", "pattern": "^([0-9]{4,12})?$", "description": "Event PIN (empty = open event). Admins always; guests with pin/share access only while sharing is enabled." }
       }
     }
   }

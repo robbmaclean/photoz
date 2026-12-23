@@ -39,15 +39,17 @@ export function mergePhotos(current: readonly Photo[], incoming: readonly Photo[
 }
 
 /**
- * Same file and same collage relationship. Originals are uploaded before their collage, so their
- * `collageId` changes later without the file (revision) changing.
+ * Same file, same collage relationship and same stored revisions. Originals and older revisions can arrive later
+ * without the displayed file (revision) changing.
  */
 function samePhoto(a: Photo, b: Photo): boolean {
   return (
     a.revision === b.revision &&
     a.collageId === b.collageId &&
     a.originalIds.length === b.originalIds.length &&
-    a.originalIds.every((id, i) => id === b.originalIds[i])
+    a.originalIds.every((id, i) => id === b.originalIds[i]) &&
+    a.revisions.length === b.revisions.length &&
+    a.cameraOriginals.length === b.cameraOriginals.length
   );
 }
 
