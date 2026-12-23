@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://photoz.robbmaclean.com/contracts/error.schema.json",
   "title": "ApiError",
-  "description": "Body returned by every API endpoint for 4xx/5xx responses.",
+  "description": "Body returned by every API endpoint (browser API and GallerySync v1) for 4xx/5xx responses. GallerySync v1 errors also carry `retryable`.",
   "type": "object",
   "additionalProperties": false,
   "required": ["error"],
@@ -13,9 +13,14 @@
       "required": ["code", "message"],
       "properties": {
         "code": {
-          "enum": ["invalid_photo", "photo_not_found", "invalid_request", "event_not_found", "locked", "wrong_pin", "too_many_attempts", "forbidden", "method_not_allowed", "media_unavailable", "internal_error"]
+          "enum": [
+            "invalid_photo", "photo_not_found", "invalid_request", "event_not_found", "locked", "wrong_pin", "too_many_attempts", "forbidden", "method_not_allowed", "media_unavailable", "internal_error",
+            "token_not_found", "token_revoked", "sharing_disabled", "device_not_found",
+            "unauthorized", "rate_limited", "not_found", "unsupported_version", "invalid_metadata", "unsupported_media_type", "device_mismatch", "payload_too_large", "upload_incomplete", "integrity_mismatch", "invalid_image", "content_type_mismatch", "identifier_conflict", "revision_conflict", "deleted", "archive_unavailable", "media_not_found", "operation_conflict", "invalid_cursor"
+          ]
         },
-        "message": { "type": "string", "description": "Human-readable, safe to display." }
+        "message": { "type": "string", "description": "Human-readable, safe to display." },
+        "retryable": { "type": "boolean", "description": "GallerySync v1: true when the same request may succeed later (network/storage problems); false for terminal answers (conflicts, deletions, unsupported versions)." }
       }
     }
   }

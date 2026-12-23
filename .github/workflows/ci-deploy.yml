@@ -182,6 +182,9 @@ jobs:
           curl -fsS https://photoz.robbmaclean.com/api/events.php | grep -q '"activeEventId"'
           code=$(curl -s -o /dev/null -w '%{http_code}' https://photoz.robbmaclean.com/photobooth/)
           test "$code" = 404 || { echo "photobooth/ should return 404, got $code" >&2; exit 1; }
+          # The GallerySync device API is routed (and refuses requests without a device credential).
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://photoz.robbmaclean.com/api/v1/media)
+          test "$code" = 401 || { echo "api/v1/media should return 401 without credentials, got $code" >&2; exit 1; }
           # Warn (don't fail) while the public default admin PIN still works on the live site.
           code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"pin":"1234"}' https://photoz.robbmaclean.com/api/session.php)
           if [ "$code" = 200 ]; then

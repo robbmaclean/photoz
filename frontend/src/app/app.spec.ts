@@ -6,11 +6,13 @@ import { EventApi } from './events/event-api';
 import { EventListResponse } from './events/event.model';
 import { EventStore } from './events/event-store';
 import { PhotoApi } from './photos/photo-api';
+import { ShareApi } from './share/share-api';
 
 describe('App shell access indicator', () => {
   let admin: boolean;
   let open: boolean;
   let guest: boolean;
+  let sharing: boolean;
   const pin = '4821';
   const list = (): EventListResponse => ({
     activeEventId: 1,
@@ -18,16 +20,24 @@ describe('App shell access indicator', () => {
     adminExpiresAt: admin ? '2099-01-01T00:00:00Z' : null,
     unlockedEventIds: guest ? [1] : [],
     unassignedPhotoCount: 0,
-    events: [{ id: 1, name: 'Party', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: 1, firstPhotoAt: null, lastPhotoAt: null, unlocked: admin || guest || open, open, ...(admin ? { pin } : {}) }],
+    events: [{ id: 1, name: 'Party', slug: 'party', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: 1, firstPhotoAt: null, lastPhotoAt: null, unlocked: admin || guest || open, open, sharing, access: admin ? 'admin' : open ? 'open' : guest ? 'pin' : 'none', ...(admin || (guest && sharing) ? { pin } : {}) }],
   });
   let lockAdmin: ReturnType<typeof vi.fn>;
   let updateEvent: ReturnType<typeof vi.fn>;
   let forgetEvent: ReturnType<typeof vi.fn>;
+  let shareEvent: ReturnType<typeof vi.fn>;
+  let revokeEvent: ReturnType<typeof vi.fn>;
+  let writeText: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     admin = true;
     open = false;
     guest = true;
+    sharing = true;
+    shareEvent = vi.fn().mockResolvedValue({ token: 't'.repeat(43), url: 'events/party?token=' + 't'.repeat(43) });
+    revokeEvent = vi.fn().mockResolvedValue({ id: 1, pinChanged: true });
+    writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
     forgetEvent = vi.fn(async () => {
       guest = false;
       return { admin, unlockedEventIds: [] };
@@ -41,10 +51,13 @@ describe('App shell access indicator', () => {
       providers: [
         provideRouter(routes),
         { provide: EventApi, useValue: { fetchEvents: async () => list(), lockAdmin, updateEvent, forgetEvent } },
-        { provide: PhotoApi, useValue: { fetchPhotos: async () => [] } },
+        { provide: PhotoApi, useValue: { fetchPhotos: async () => ({ photos: [], restricted: false }) } },
+        { provide: ShareApi, useValue: { shareEvent, revokeEvent } },
       ],
     });
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   async function render() {
     const fixture = TestBed.createComponent(App);
@@ -90,7 +103,7 @@ describe('App shell access indicator', () => {
     expect(el.querySelector('.menu')).toBeNull();
 
     const items = menuItems(fixture);
-    expect(labels(items)).toEqual(['Photo archive', 'App settings', 'Guest Logout', 'Admin Logout']);
+    expect(labels(items)).toEqual(['Photo archive', 'App settings', 'Revoke Share Tokens for This Event', 'Guest Logout', 'Admin Logout']);
     expect(items[0]?.getAttribute('href')).toBe('/archive');
     expect(items[1]?.getAttribute('href')).toBe('/settings');
 
@@ -98,14 +111,14 @@ describe('App shell access indicator', () => {
     fixture.detectChanges();
     expect(el.querySelector('.menu')).toBeNull();
 
-    menuItems(fixture)[3]?.click();
+    menuItems(fixture)[4]?.click();
     await vi.waitFor(() => expect(lockAdmin).toHaveBeenCalled());
   });
 
   it('admin only: Guest Login and Admin Logout', async () => {
     guest = false;
     const fixture = await render();
-    expect(labels(menuItems(fixture))).toEqual(['Photo archive', 'App settings', 'Guest Login', 'Admin Logout']);
+    expect(labels(menuItems(fixture))).toEqual(['Photo archive', 'App settings', 'Revoke Share Tokens for This Event', 'Guest Login', 'Admin Logout']);
   });
 
   it('guest only: Guest Logout signs out of the event, Admin Login opens the admin-only prompt', async () => {
@@ -155,7 +168,69 @@ describe('App shell access indicator', () => {
     form!.dispatchEvent(new Event('submit'));
     await vi.waitFor(() => expect(updateEvent).toHaveBeenCalled());
     expect(updateEvent.mock.calls[0]?.[0]).toBe(1);
-    expect(updateEvent.mock.calls[0]?.[4]).toBe('');
+    expect(updateEvent.mock.calls[0]?.[1]).toMatchObject({ pin: '' });
+  });
+
+  it('shows the PIN with a copy button and a Share Event action while sharing is on', async () => {
+    admin = false;
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.pin-chip')?.textContent).toContain(pin);
+    expect(el.querySelector('.app-event-date')?.textContent).toBe('12/18/2026');
+
+    el.querySelector<HTMLButtonElement>('.pin-copy')?.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(pin));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('.app-toast')?.textContent).toContain('Event PIN copied to clipboard');
+
+    el.querySelector<HTMLButtonElement>('.share-event')?.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${document.baseURI.replace(/\/$/, '')}/events/party?token=${'t'.repeat(43)}`));
+    expect(shareEvent).toHaveBeenCalledWith(1);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('.app-toast')?.textContent).toContain('Share link copied to clipboard');
+  });
+
+  it('hides the PIN and Share Event when event sharing is off (also for admins)', async () => {
+    sharing = false;
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.pin-chip')).toBeNull();
+    expect(el.querySelector('.share-event')).toBeNull();
+  });
+
+  it('does not claim success when copying fails', async () => {
+    admin = false;
+    writeText.mockRejectedValue(new DOMException('denied', 'NotAllowedError'));
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    el.querySelector<HTMLButtonElement>('.pin-copy')?.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalled());
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('.app-toast')?.textContent).toContain('could not be copied');
+  });
+
+  it('admins can revoke the event share tokens, optionally for all photos and with a new PIN', async () => {
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    menuItems(fixture)[2]?.click();
+    fixture.detectChanges();
+    const dialog = el.querySelector<HTMLElement>('dialog[aria-label="Revoke share tokens"]')!;
+    expect(dialog.textContent).toContain('will invalidate all existing event share links.');
+
+    const checkbox = dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(dialog.textContent).toContain('QR codes of every photo');
+    const pinInput = dialog.querySelector<HTMLInputElement>('input[type="text"]')!;
+    pinInput.value = '975310';
+    pinInput.dispatchEvent(new Event('input'));
+    dialog.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));
+
+    await vi.waitFor(() => expect(revokeEvent).toHaveBeenCalledWith(1, true, '975310'));
   });
 
   it('open event visitors: no edit button, no guest chip and only Admin Login', async () => {

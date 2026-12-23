@@ -25,7 +25,7 @@
             @if (editingId() === row.event.id) {
               <app-event-edit-form [event]="row.event" (saved)="onSaved()" (cancelled)="cancelEdit()" />
             } @else {
-              <a class="event-link" [routerLink]="['/events', row.event.id]" [title]="row.tooltip">
+              <a class="event-link" [routerLink]="['/events', row.event.slug]" [title]="row.tooltip">
                 @if (!row.event.unlocked) {
                   <app-icon name="lock" class="event-lock" />
                 }
@@ -37,6 +37,9 @@
               </a>
               @if (events.admin()) {
                 <span class="admin">
+                  @if (!row.event.sharing) {
+                    <span class="pin" title="Event sharing is off: share links only show the shared photo">Sharing off</span>
+                  }
                   <span class="pin" [title]="row.event.open ? 'No PIN: anyone with the link can view this event' : 'Event PIN'">{{ row.event.open ? 'No PIN' : 'PIN ' + row.event.pin }}</span>
                   <button type="button" class="icon-button" [disabled]="busy()" (click)="edit(row.event)" [attr.aria-label]="'Edit ' + row.label">
                     <app-icon name="edit" />

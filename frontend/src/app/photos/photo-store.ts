@@ -27,11 +27,14 @@ export class PhotoStore {
   private readonly photosSignal = signal<readonly Photo[]>([]);
   private readonly statusSignal = signal<GalleryStatus>('loading');
   private readonly connectionSignal = signal<ConnectionStatus>('live');
+  private readonly restrictedSignal = signal(false);
 
   readonly photos = this.photosSignal.asReadonly();
   /** `error` only while no listing has ever loaded; afterwards stale data stays visible. */
   readonly status = this.statusSignal.asReadonly();
   readonly connection = this.connectionSignal.asReadonly();
+  /** Only photos shared with this browser through photo share links are loaded (the event needs the PIN). */
+  readonly restricted = this.restrictedSignal.asReadonly();
 
   private started = false;
   private eventId: number | null = null;
@@ -57,6 +60,7 @@ export class PhotoStore {
       this.inFlight = false;
       this.failures = 0;
       this.photosSignal.set([]);
+      this.restrictedSignal.set(false);
       this.statusSignal.set('loading');
       this.connectionSignal.set('live');
     }
@@ -91,12 +95,13 @@ export class PhotoStore {
     this.inFlight = true;
     const generation = this.generation;
     try {
-      const photos = await this.api.fetchPhotos(eventId);
+      const list = await this.api.fetchPhotos(eventId);
       if (generation !== this.generation) {
         return;
       }
-      if (photos) {
-        this.photosSignal.update((current) => mergePhotos(current, photos));
+      if (list) {
+        this.photosSignal.update((current) => mergePhotos(current, list.photos));
+        this.restrictedSignal.set(list.restricted);
       }
       this.failures = 0;
       this.statusSignal.set('ready');
@@ -107,6 +112,7 @@ export class PhotoStore {
       }
       if (error instanceof PhotoApiError && (error.status === 401 || error.status === 404)) {
         this.photosSignal.set([]);
+        this.restrictedSignal.set(false);
         this.statusSignal.set(error.status === 401 ? 'locked' : 'not-found');
         this.connectionSignal.set('live');
         return;

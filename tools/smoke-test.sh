@@ -28,6 +28,8 @@ if [ "$FRONTEND" = "yes" ]; then
   check "index served at /" 200 "$(status "$BASE_URL/")"
   check "QR deep link served by SPA" 200 "$(status "$BASE_URL/?photo=example.jpg")"
   check "event route served by SPA" 200 "$(status "$BASE_URL/events/1")"
+  check "event photo route served by SPA" 200 "$(status "$BASE_URL/events/some-slug/photo/abc")"
+  check "share link route served by SPA" 200 "$(status "$BASE_URL/share/abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG")"
   check "archive route served by SPA" 200 "$(status "$BASE_URL/archive")"
   check "unknown route falls back to SPA" 200 "$(status "$BASE_URL/some/route")"
   check "app shell content" yes "$(curl -s "$BASE_URL/some/route" | grep -q '<app-root' && echo yes || echo no)"
@@ -82,6 +84,36 @@ check "photobooth listing disabled" 404 "$(status "$BASE_URL/photobooth/")"
 check "photobooth other folders blocked" 404 "$(status "$BASE_URL/photobooth/media/camera_original/x.jpg")"
 check "rclone partial files blocked" 404 "$(status "$BASE_URL/photobooth/media/processed_full/x.jpg.abc123.partial")"
 check "scripts in media dir never run" 404 "$(status "$BASE_URL/photobooth/media/processed_full/x.php")"
+check "no-referrer policy (share tokens in URLs)" yes "$(curl -s -D - -o /dev/null "$BASE_URL/api/events.php" | grep -qi '^referrer-policy: no-referrer' && echo yes || echo no)"
+check "unknown share token is 404" 404 "$(status -H 'Content-Type: application/json' -d '{"token":"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"}' "$BASE_URL/api/share.php")"
+check "device management needs admin" 403 "$(status "$BASE_URL/api/devices.php")"
+check "GallerySync API needs a device credential" 401 "$(status -X POST "$BASE_URL/api/v1/media")"
+check "GallerySync API rejects wrong credentials" 401 "$(status -H 'Authorization: Bearer pzd_wrong_wrong_wrong_wrong' "$BASE_URL/api/v1/deletions")"
+check "GallerySync unknown route" 404 "$(status "$BASE_URL/api/v1/nope")"
+
+# Full GallerySync round trip (creates a throw-away device, uploads one generated image, deletes it again).
+# Skip with SMOKE_UPLOAD=no (e.g. against a live site).
+if [ "${SMOKE_UPLOAD:-yes}" = "yes" ]; then
+  ADMIN_JAR=/tmp/smoke-admin
+  curl -s -o /dev/null -c "$ADMIN_JAR" -H 'Content-Type: application/json' -d "{\"pin\":\"$ADMIN_PIN\",\"admin\":true}" "$BASE_URL/api/session.php"
+  device_id="smoke-$(date +%s)"
+  credential=$(curl -s -b "$ADMIN_JAR" -H 'Content-Type: application/json' -d "{\"action\":\"create\",\"name\":\"Smoke test\",\"deviceId\":\"$device_id\"}" "$BASE_URL/api/devices.php" \
+    | php -r 'echo json_decode(stream_get_contents(STDIN), true)["credential"]["token"] ?? "";')
+  check "admin can register a device" yes "$([ -n "$credential" ] && echo yes || echo no)"
+  php -r '$i = imagecreatetruecolor(320, 240); imagefill($i, 0, 0, imagecolorallocate($i, random_int(0, 255), 80, 160)); imagestring($i, 5, 20, 20, "smoke " . bin2hex(random_bytes(4)), imagecolorallocate($i, 255, 255, 255)); imagejpeg($i, "/tmp/smoke.jpg");'
+  sha=$(sha256sum /tmp/smoke.jpg | cut -d' ' -f1)
+  size=$(wc -c < /tmp/smoke.jpg | tr -d ' ')
+  media_id=$(php -r '$h = bin2hex(random_bytes(16)); echo substr($h, 0, 8), "-", substr($h, 8, 4), "-", substr($h, 12, 4), "-", substr($h, 16, 4), "-", substr($h, 20);')
+  meta="{\"device_id\":\"$device_id\",\"photobooth_version\":\"9.2.2\",\"identifier\":\"$media_id\",\"job_identifier\":\"$media_id\",\"revision\":1,\"media_type\":\"image\",\"show_in_gallery\":true,\"captured_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"capture_time_trusted\":true,\"file_role\":\"processed\",\"filename\":\"smoke.jpg\",\"content_type\":\"image/jpeg\",\"byte_size\":$size,\"sha256\":\"$sha\"}"
+  ack=$(curl -s -w '\n%{http_code}' -H "Authorization: Bearer $credential" -F "metadata=$meta" -F "file=@/tmp/smoke.jpg;type=image/jpeg" "$BASE_URL/api/v1/media")
+  check "GallerySync upload is archived (Authorization header reaches PHP)" 201 "$(echo "$ack" | tail -1)"
+  check "archival acknowledgment repeats the hash" yes "$(echo "$ack" | grep -q "\"sha256\":\"$sha\"" && echo yes || echo no)"
+  check "exact retry is acknowledged without duplicates" 200 "$(status -H "Authorization: Bearer $credential" -F "metadata=$meta" -F "file=@/tmp/smoke.jpg;type=image/jpeg" "$BASE_URL/api/v1/media")"
+  check "booth deletion" 200 "$(status -H "Authorization: Bearer $credential" -H 'Content-Type: application/json' -d "{\"operation_id\":\"$media_id\",\"device_id\":\"$device_id\",\"scope\":\"media\",\"identifier\":\"$media_id\"}" "$BASE_URL/api/v1/deletions")"
+  check "deleted media cannot be uploaded again" 410 "$(status -H "Authorization: Bearer $credential" -F "metadata=$meta" -F "file=@/tmp/smoke.jpg;type=image/jpeg" "$BASE_URL/api/v1/media")"
+  curl -s -o /dev/null -b "$ADMIN_JAR" -H 'Content-Type: application/json' -d "{\"action\":\"delete\",\"id\":\"$device_id\"}" "$BASE_URL/api/devices.php"
+  check "removed device can no longer upload" 401 "$(status -H "Authorization: Bearer $credential" "$BASE_URL/api/v1/deletions")"
+fi
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed"

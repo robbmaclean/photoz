@@ -13,10 +13,14 @@ export interface AppSettings {
   newEventPin: string;
   /** True while the public default admin PIN is in use. */
   adminPinIsDefault: boolean;
+  /** Installed photobooth-app major version (selects the GallerySync metadata adapter). */
+  photoboothVersion: string;
+  /** Supported versions for the dropdown (read-only). */
+  photoboothVersions: { value: string; label: string }[];
 }
 
 /** What can be saved: any editable setting, plus a new admin PIN (write-only). */
-export type AppSettingsUpdate = Partial<Omit<AppSettings, 'adminPinIsDefault'>> & { adminPin?: string };
+export type AppSettingsUpdate = Partial<Omit<AppSettings, 'adminPinIsDefault' | 'photoboothVersions'>> & { adminPin?: string };
 
 /** Client for api/settings.php (admin only). */
 @Injectable({ providedIn: 'root' })

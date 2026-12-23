@@ -53,6 +53,22 @@ final class MetadataCache
         $this->dirty = true;
     }
 
+    /** Cached content hash for the file version identified by $fingerprint. */
+    public function hash(string $filename, string $fingerprint): ?string
+    {
+        $entry = $this->get($filename, $fingerprint);
+
+        return is_string($entry['sha256'] ?? null) ? $entry['sha256'] : null;
+    }
+
+    public function putHash(string $filename, string $fingerprint, string $hash): void
+    {
+        if ($this->get($filename, $fingerprint) !== null) {
+            $this->entries[$filename]['sha256'] = $hash;
+            $this->dirty = true;
+        }
+    }
+
     /** @param list<string> $existingFilenames */
     public function retainOnly(array $existingFilenames): void
     {

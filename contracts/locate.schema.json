@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/locate.schema.json",
+  "title": "Locate",
+  "description": "Response of GET api/locate.php?photo={filename|id} (legacy QR links /?photo={filename}). 404 photo_not_found while the photo is not uploaded/ready.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "slug", "photoId"],
+  "properties": {
+    "eventId": { "type": "integer", "minimum": 1 },
+    "slug": { "type": "string" },
+    "photoId": { "type": "string", "description": "Gallery id of the photo (a GallerySync media id when the file arrived through GallerySync)." }
+  }
+}

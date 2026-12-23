@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/gallerysync-v1/deletion-ack.schema.json",
+  "title": "DeletionAcknowledgment",
+  "description": "Response of POST /api/v1/deletions, sent after the tombstone is stored. Uploads of tombstoned identifiers/jobs get 410 deleted forever.",
+  "type": "object",
+  "required": ["status", "operation_id", "scope", "deleted_media", "repeated"],
+  "properties": {
+    "status": { "const": "deleted" },
+    "operation_id": { "type": "string" },
+    "scope": { "enum": ["media", "job"] },
+    "identifier": { "type": "string" },
+    "job_identifier": { "type": "string" },
+    "deleted_media": { "type": "integer", "minimum": 0, "description": "Archived items removed now (0 when the item never reached the gallery; the tombstone still applies)." },
+    "repeated": { "type": "boolean", "description": "True when this operation_id was already processed." }
+  }
+}

@@ -18,13 +18,32 @@ final class PinGuard
     private const GLOBAL = '*';
     private const MAX_LOCKOUT_SECONDS = 86400;
 
-    public function __construct(private readonly Config $config, private readonly JsonFile $file)
-    {
+    public function __construct(
+        private readonly Config $config,
+        private readonly JsonFile $file,
+        private readonly ?int $perIpLimit = null,
+        private readonly bool $globalLimit = true,
+    ) {
     }
 
     public static function forConfig(Config $config): self
     {
         return new self($config, new JsonFile($config->dataDir . '/pin-attempts.json'));
+    }
+
+    /**
+     * Separate, more generous limits for share links: tokens have 256 bits, so throttling only stops
+     * floods; there is no site-wide lockout (a guest waiting for an upload retries the same link).
+     */
+    public static function forShareTokens(Config $config): self
+    {
+        return new self($config, new JsonFile($config->dataDir . '/share-attempts.json'), $config->shareAttemptsPerIp, false);
+    }
+
+    /** Failed photo booth (device credential) sign-ins; separate so guest traffic can never lock out a booth. */
+    public static function forDevices(Config $config): self
+    {
+        return new self($config, new JsonFile($config->dataDir . '/device-auth-attempts.json'), $config->pinAttemptsPerIp * 4, false);
     }
 
     /**
@@ -40,7 +59,7 @@ final class PinGuard
             $lock = (array) ($data['lockout'] ?? []);
             $ipFailures = count($data['ip'][$ip] ?? []);
 
-            if ((int) ($lock['until'] ?? 0) > $now || $ipFailures >= $this->config->pinAttemptsPerIp) {
+            if ((int) ($lock['until'] ?? 0) > $now || $ipFailures >= ($this->perIpLimit ?? $this->config->pinAttemptsPerIp)) {
                 return [$data, 'blocked'];
             }
             if ($verify()) {
@@ -48,6 +67,9 @@ final class PinGuard
             }
 
             $data['ip'][$ip][] = $now;
+            if (!$this->globalLimit) {
+                return [$data, 'wrong'];
+            }
             $data['global'][] = $now;
             if (count($data['global']) >= $this->config->pinAttemptsGlobal) {
                 $level = (int) ($lock['level'] ?? 0);

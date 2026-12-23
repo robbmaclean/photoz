@@ -92,6 +92,32 @@ final class PhotoLibrary
         return $photo;
     }
 
+    /**
+     * SHA-256 of a legacy file (cached by fingerprint). Used to recognise legacy copies of content that
+     * arrived through GallerySync or was intentionally deleted.
+     */
+    public function contentHash(Photo $photo): ?string
+    {
+        clearstatcache(true, $photo->path);
+        $stat = @stat($photo->path);
+        if ($stat === false) {
+            return null;
+        }
+        $fingerprint = "{$stat['size']}-{$stat['mtime']}-{$stat['ctime']}-{$stat['ino']}";
+        $cached = $this->cache->hash($photo->filename, $fingerprint);
+        if ($cached !== null) {
+            return $cached;
+        }
+        $hash = @hash_file('sha256', $photo->path);
+        if (!is_string($hash)) {
+            return null;
+        }
+        $this->cache->putHash($photo->filename, $fingerprint, $hash);
+        $this->cache->save();
+
+        return $hash;
+    }
+
     private function inspect(string $filename): ?Photo
     {
         $path = $this->config->mediaDir . DIRECTORY_SEPARATOR . $filename;

@@ -30,11 +30,13 @@ describe('HomePage', () => {
               if (locateFails) {
                 throw new TypeError('offline');
               }
-              return located[photo] ?? null;
+              const eventId = located[photo];
+              return eventId ? { eventId, slug: `event-${eventId}`, photoId: photo } : null;
             },
+            resolve: async () => null,
           },
         },
-        { provide: PhotoApi, useValue: { fetchPhotos: async () => [] } },
+        { provide: PhotoApi, useValue: { fetchPhotos: async () => ({ photos: [], restricted: false }) } },
         { provide: PHOTOZ_CONFIG, useValue: { ...DEFAULT_PHOTOZ_CONFIG, pollIntervalMs: 3000, deepLinkTimeoutMs: 30000 } },
       ],
     });
@@ -80,7 +82,7 @@ describe('HomePage', () => {
   it('opens a QR link in the event that contains the photo', async () => {
     located['IMG_1.jpg'] = 2;
     await render('/?photo=IMG_1.jpg');
-    expect(path()).toBe('/events/2?photo=IMG_1.jpg');
+    expect(path()).toBe('/events/event-2/photo/IMG_1.jpg');
   });
 
   it('waits for a QR photo that is still uploading (through API failures), then opens it', async () => {
@@ -94,7 +96,7 @@ describe('HomePage', () => {
     locateFails = false;
     located['new one.jpg'] = 4;
     await settle(harness, 3000);
-    expect(path()).toBe('/events/4?photo=new%20one.jpg');
+    expect(path()).toBe('/events/event-4/photo/new%20one.jpg');
   });
 
   it('times out with "Keep waiting" and "Browse the gallery"', async () => {
@@ -109,6 +111,6 @@ describe('HomePage', () => {
 
     located['never.jpg'] = 3;
     await settle(harness, 3000);
-    expect(path()).toBe('/events/3?photo=never.jpg');
+    expect(path()).toBe('/events/event-3/photo/never.jpg');
   });
 });

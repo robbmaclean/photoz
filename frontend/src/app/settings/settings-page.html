@@ -49,7 +49,20 @@
           <label>
             Original photos taken up to (seconds) before a collage
             <input type="number" min="0" max="600" required [value]="collageWindowSeconds()" (input)="collageWindowSeconds.set(value($event))" />
-            <span class="hint">Same-size shots taken this soon before a differently sized photo are shown as its originals.</span>
+            <span class="hint">Only for photos synced the old way (rclone). GallerySync uploads carry their collage relationships.</span>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Photo booth integration</legend>
+          <label>
+            Photobooth-app version
+            <select [value]="photoboothVersion()" (change)="photoboothVersion.set(value($event))">
+              @for (option of current.photoboothVersions; track option.value) {
+                <option [value]="option.value" [selected]="option.value === photoboothVersion()">{{ option.label }}</option>
+              }
+            </select>
+            <span class="hint">The version installed on the photo booths. Uploads from other versions are refused (nothing is deleted on the booth).</span>
           </label>
         </fieldset>
 
@@ -71,6 +84,8 @@
         }
         <button type="submit" class="button primary" [disabled]="busy()">Save settings</button>
       </form>
+
+      <app-devices-panel />
     } @else {
       <div class="spinner" role="status" aria-label="Loading settings"></div>
     }

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/device-list.schema.json",
+  "title": "DeviceList",
+  "description": "Response of GET/POST api/devices.php (admin only): photo booths allowed to use the GallerySync API. `credential` is only present right after create/rotate (it is never stored or shown again). Mirrored by frontend/src/app/settings/devices-api.ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["devices"],
+  "properties": {
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "enabled", "createdAt", "rotatedAt"],
+        "properties": {
+          "id": { "type": "string", "description": "Device id; GallerySync sends it as device_id." },
+          "name": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "createdAt": { "type": "integer", "description": "Unix time." },
+          "rotatedAt": { "type": "integer", "description": "Unix time of the current credential." }
+        }
+      }
+    },
+    "credential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "token"],
+      "properties": {
+        "deviceId": { "type": "string" },
+        "token": { "type": "string", "description": "Bearer credential for Authorization: Bearer <token>." }
+      }
+    }
+  }
+}

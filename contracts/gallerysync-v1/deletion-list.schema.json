@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photoz.robbmaclean.com/contracts/gallerysync-v1/deletion-list.schema.json",
+  "title": "DeletionList",
+  "description": "Response of GET /api/v1/deletions?cursor={opaque}&limit={1-500, default 100}: deletions of the authenticated device's media (intentional deletions in the gallery and the device's own operations), oldest first. Persist next_cursor only after processing the page; repeat while has_more.",
+  "type": "object",
+  "required": ["deletions", "next_cursor", "has_more"],
+  "properties": {
+    "deletions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["operation_id", "scope", "origin", "deleted_at"],
+        "properties": {
+          "operation_id": { "type": "string" },
+          "scope": { "enum": ["media", "job"] },
+          "identifier": { "type": "string" },
+          "job_identifier": { "type": "string" },
+          "origin": { "enum": ["gallery", "device"] },
+          "deleted_at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "next_cursor": { "type": "string", "description": "Opaque; pass back as ?cursor=. Not a timestamp." },
+    "has_more": { "type": "boolean" }
+  }
+}

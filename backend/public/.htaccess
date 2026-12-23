@@ -4,6 +4,7 @@
 # and rclone manage and may wipe). It:
 #   * serves the Angular single-page app with deep-link fallback,
 #   * exposes only the public API endpoints,
+#   * routes the GallerySync device API (/api/v1/...) to api/v1.php,
 #   * never serves anything from photobooth/ directly: photos are PIN-protected and
 #     only reachable through api/image.php, api/thumbnail.php and api/download.php,
 #   * blocks everything else (configs, dotfiles, raw captures, scripts).
@@ -20,12 +21,16 @@ AddDefaultCharset utf-8
 <IfModule mod_headers.c>
     Header always set X-Robots-Tag "noindex, nofollow, noimageindex"
     Header always set X-Content-Type-Options "nosniff"
-    Header always set Referrer-Policy "same-origin"
+    Header always set Referrer-Policy "no-referrer"
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
 </IfModule>
 
 RewriteEngine On
+
+# Some PHP (FastCGI) setups drop the Authorization header; the GallerySync API needs it.
+RewriteCond %{HTTP:Authorization} .+
+RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
 # Force HTTPS for real domain names (skips localhost, IPs and Docker service names).
 RewriteCond %{HTTPS} !=on
@@ -40,8 +45,11 @@ RewriteRule (^|/)\.(?!well-known(/|$)) - [R=404,L]
 # the API). Everything under photobooth/ returns 404, even if someone knows the file URL.
 RewriteRule ^photobooth(/|$) - [R=404,L]
 
+# GallerySync device API (photo booths): /api/v1/... is handled by api/v1.php.
+RewriteRule ^api/v1/(media|media/[^/]+|deletions|events/[^/]+/settings)$ api/v1.php [L]
+
 # API: only the public endpoints are reachable.
-RewriteRule ^api/(photos|events|locate|session|event|photo|settings|image|download|thumbnail)\.php$ - [L]
+RewriteRule ^api/(photos|events|locate|session|event|photo|settings|image|download|thumbnail|share|devices|v1)\.php$ - [L]
 RewriteRule ^api(/|$) - [R=404,L]
 
 # Real files (index.html, hashed JS/CSS bundles, favicon, robots.txt).

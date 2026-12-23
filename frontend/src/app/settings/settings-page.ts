@@ -6,12 +6,13 @@ import { PHOTOZ_CONFIG } from '../photoz.config';
 import { Icon } from '../shared/icon';
 import { PinPrompt } from '../shared/pin-prompt';
 import { AppSettings, AppSettingsUpdate, SettingsApi } from './settings-api';
+import { DevicesPanel } from './devices-panel';
 
 /** App settings (admin only). Values are saved on the server and apply immediately. */
 @Component({
   selector: 'app-settings-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, PinPrompt],
+  imports: [Icon, PinPrompt, DevicesPanel],
   templateUrl: './settings-page.html',
   styleUrl: './settings-page.css',
 })
@@ -25,6 +26,7 @@ export class SettingsPage {
   protected readonly eventEndHour = signal('6');
   protected readonly collageWindowSeconds = signal('');
   protected readonly newEventPin = signal('');
+  protected readonly photoboothVersion = signal('v9');
   protected readonly adminPin = signal('');
   protected readonly adminPinConfirm = signal('');
   protected readonly busy = signal(false);
@@ -58,6 +60,7 @@ export class SettingsPage {
       eventEndHour: Number(this.eventEndHour()),
       collageWindowSeconds: Number(this.collageWindowSeconds()),
       newEventPin: this.newEventPin().trim(),
+      photoboothVersion: this.photoboothVersion(),
     };
     const newAdminPin = this.adminPin().trim();
     if (newAdminPin || this.adminPinConfirm()) {
@@ -97,5 +100,6 @@ export class SettingsPage {
     this.eventEndHour.set(String(settings.eventEndHour));
     this.collageWindowSeconds.set(String(settings.collageWindowSeconds));
     this.newEventPin.set(settings.newEventPin);
+    this.photoboothVersion.set(settings.photoboothVersion);
   }
 }

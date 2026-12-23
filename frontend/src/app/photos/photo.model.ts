@@ -3,12 +3,12 @@
  * photo.model.spec.ts fails if these drift apart.
  */
 export interface Photo {
-  /** Stable identifier (currently the filename); used in ?photo= deep links. */
+  /** Stable identifier: the filename for legacy (rclone) photos, the media UUID for GallerySync media. */
   id: string;
   filename: string;
-  /** Site-relative URL of the original image. */
+  /** Site-relative URL of the full-size image (latest revision). */
   url: string;
-  /** Site-relative URL that downloads the original as an attachment. */
+  /** Site-relative URL that downloads the image as an attachment. */
   downloadUrl: string;
   /** Site-relative URL of a small gallery image. */
   thumbnailUrl: string;
@@ -17,17 +17,43 @@ export interface Photo {
   size: number;
   width: number;
   height: number;
-  contentType: 'image/jpeg' | 'image/png';
-  /** Changes whenever the underlying file changes. */
+  contentType: 'image/jpeg' | 'image/png' | 'image/gif';
+  /** Opaque; changes whenever the displayed file changes. */
   revision: string;
-  /** For a collage: ids of the single photos it was made from (oldest first). Empty otherwise. */
+  /** For a collage: ids of the photos it was made from (oldest first / component order). Empty otherwise. */
   originalIds: string[];
   /** For an original photo: the collage it belongs to. The gallery hides originals. */
   collageId: string | null;
+  /** legacy = rclone file (filename identity); gallerysync = uploaded with metadata. */
+  source: 'legacy' | 'gallerysync';
+  /** GallerySync media type (image, collage, …); null for legacy photos. */
+  mediaType: string | null;
+  /** Displayed (highest) processed revision; null for legacy photos. */
+  revisionNumber: number | null;
+  /** All processed revisions, newest first (GallerySync only). */
+  revisions: PhotoFile[];
+  /** Unprocessed camera originals (GallerySync only). */
+  cameraOriginals: PhotoFile[];
+}
+
+/** One stored file of a GallerySync photo: a processed revision or a camera original. */
+export interface PhotoFile {
+  revision: number | null;
+  role: 'processed' | 'original';
+  filename: string;
+  url: string;
+  downloadUrl: string;
+  thumbnailUrl: string;
+  width: number;
+  height: number;
+  size: number;
+  contentType: 'image/jpeg' | 'image/png' | 'image/gif';
 }
 
 export interface PhotoListResponse {
   photos: Photo[];
+  /** Only photos shared through photo share links (the event itself needs the PIN). */
+  restricted: boolean;
 }
 
 export interface ApiErrorResponse {
@@ -43,7 +69,32 @@ export interface ApiErrorResponse {
       | 'forbidden'
       | 'method_not_allowed'
       | 'media_unavailable'
-      | 'internal_error';
+      | 'internal_error'
+      | 'token_not_found'
+      | 'token_revoked'
+      | 'sharing_disabled'
+      | 'device_not_found'
+      | 'unauthorized'
+      | 'rate_limited'
+      | 'not_found'
+      | 'unsupported_version'
+      | 'invalid_metadata'
+      | 'unsupported_media_type'
+      | 'device_mismatch'
+      | 'payload_too_large'
+      | 'upload_incomplete'
+      | 'integrity_mismatch'
+      | 'invalid_image'
+      | 'content_type_mismatch'
+      | 'identifier_conflict'
+      | 'revision_conflict'
+      | 'deleted'
+      | 'archive_unavailable'
+      | 'media_not_found'
+      | 'operation_conflict'
+      | 'invalid_cursor';
     message: string;
+    /** GallerySync v1 only. */
+    retryable?: boolean;
   };
 }

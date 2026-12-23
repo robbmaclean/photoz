@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Photo, PhotoListResponse } from './photo.model';
+import { PhotoListResponse } from './photo.model';
 import { PHOTOZ_CONFIG } from '../photoz.config';
 
 export class PhotoApiError extends Error {
@@ -23,10 +23,11 @@ export class PhotoApi {
   private etag: { eventId: number; value: string } | null = null;
 
   /**
-   * Returns the event's photos, or `null` when they have not changed since the last call.
+   * Returns the event's photos (only the shared ones, `restricted`, for photo-only guests), or `null`
+   * when they have not changed since the last call.
    * Throws PhotoApiError with status 401 when the event is locked (PIN required), 404 when it does not exist.
    */
-  async fetchPhotos(eventId: number): Promise<Photo[] | null> {
+  async fetchPhotos(eventId: number): Promise<PhotoListResponse | null> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (this.etag?.eventId === eventId) {
       headers['If-None-Match'] = this.etag.value;
@@ -49,6 +50,6 @@ export class PhotoApi {
     }
     const etag = response.headers.get('ETag');
     this.etag = etag ? { eventId, value: etag } : null;
-    return body.photos;
+    return { photos: body.photos, restricted: body.restricted === true };
   }
 }

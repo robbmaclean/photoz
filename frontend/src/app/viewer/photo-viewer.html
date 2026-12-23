@@ -3,31 +3,34 @@
     <button type="button" class="icon-button" (click)="closed.emit()" aria-label="Back to gallery" autofocus>
       <app-icon name="back" />
     </button>
-    <span class="caption">{{ takenAt() }}</span>
+    <span class="caption">
+      {{ takenAt() }}
+      @if (selected(); as version) {
+        <span class="caption-version">· {{ version.label }}</span>
+      }
+    </span>
     @if (current()?.collage; as collage) {
       <button type="button" class="bar-link" (click)="openPhoto.emit(collage.id)">View collage</button>
+    } @else if (selected()) {
+      <button type="button" class="bar-link" (click)="selectVersion.emit(null)">View latest</button>
     } @else {
       <span class="bar-spacer"></span>
     }
   </header>
 
-  <div
-    class="stage"
-    [class.with-originals]="(current()?.originals?.length ?? 0) > 0"
-    (touchstart)="onTouchStart($event)"
-    (touchend)="onTouchEnd($event)"
-  >
+  <div class="stage" [class.with-originals]="hasSections()" (touchstart)="onTouchStart($event)" (touchend)="onTouchEnd($event)">
     @if (current(); as view) {
-      <div class="frame" [style.--ar]="view.photo.width / view.photo.height">
+      @let shown = displayed()!;
+      <div class="frame" [style.--ar]="shown.width / shown.height">
         @if (!loaded()) {
-          <img class="placeholder" [src]="view.photo.thumbnailUrl" alt="" />
+          <img class="placeholder" [src]="shown.thumbnailUrl" alt="" />
         }
         <img
           class="full"
           [class.loaded]="loaded()"
           [src]="fullImageUrl()"
-          [attr.width]="view.photo.width"
-          [attr.height]="view.photo.height"
+          [attr.width]="shown.width"
+          [attr.height]="shown.height"
           [alt]="'Photo booth photo, ' + takenAt()"
           (load)="loaded.set(true)"
           (error)="loadFailed.set(true)"
@@ -68,6 +71,24 @@
           </ul>
         </section>
       }
+      @if (versions().length > 0) {
+        <section class="originals versions" aria-label="Versions of this photo">
+          <h2><app-icon name="history" /> Versions ({{ versions().length }})</h2>
+          <ul>
+            @for (version of versions(); track version.key) {
+              <li [style.--ar]="version.file.width / version.file.height" [class.current]="version.key === (selected()?.key ?? null)">
+                <button type="button" class="original-open" (click)="selectVersion.emit(version.key)" [attr.aria-label]="'Show ' + version.label" [attr.aria-current]="version.key === (selected()?.key ?? null)">
+                  <img [src]="version.file.thumbnailUrl" [attr.width]="version.file.width" [attr.height]="version.file.height" loading="lazy" alt="" />
+                </button>
+                <span class="version-label">{{ version.label }}</span>
+                <a class="original-download" [href]="version.file.downloadUrl" download [attr.aria-label]="'Download ' + version.label">
+                  <app-icon name="download" />
+                </a>
+              </li>
+            }
+          </ul>
+        </section>
+      }
     } @else {
       <div class="message" role="status" aria-live="polite">
         @switch (view().kind) {
@@ -95,12 +116,17 @@
 
   @if (current(); as view) {
     <footer class="actions">
-      <a class="button primary" [href]="view.photo.downloadUrl" download>
+      <a class="button primary" [href]="displayed()!.downloadUrl" download>
         <app-icon name="download" /> Download
       </a>
-      <button type="button" class="button" (click)="share(view.photo)">
+      <button type="button" class="button" (click)="share(view.photo)" title="Copy a share link that lets recipients view this photo without entering a PIN.">
         <app-icon name="share" /> Share
       </button>
+      @if (view.canRevokeShare) {
+        <button type="button" class="button" [disabled]="busy()" (click)="regenerateShare(view.photo)" title="Invalidate all share links and QR codes for this photo">
+          <app-icon name="ban" /> <span class="action-long">Regenerate Share Token</span><span class="action-short">New link</span>
+        </button>
+      }
       @if (view.canDelete) {
         <button type="button" class="button danger" (click)="deletePhoto.emit(view.photo)">
           <app-icon name="trash" /> Delete

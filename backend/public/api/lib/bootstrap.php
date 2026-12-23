@@ -11,35 +11,31 @@ ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 error_reporting(E_ALL);
 
-require_once __DIR__ . '/Config.php';
-require_once __DIR__ . '/Photo.php';
-require_once __DIR__ . '/MediaUnavailableException.php';
-require_once __DIR__ . '/ImageValidator.php';
-require_once __DIR__ . '/MetadataCache.php';
-require_once __DIR__ . '/PhotoLibrary.php';
-require_once __DIR__ . '/Response.php';
-require_once __DIR__ . '/Thumbnailer.php';
-require_once __DIR__ . '/JsonFile.php';
-require_once __DIR__ . '/Event.php';
-require_once __DIR__ . '/EventCatalog.php';
-require_once __DIR__ . '/EventStore.php';
-require_once __DIR__ . '/CollageGrouper.php';
-require_once __DIR__ . '/Session.php';
-require_once __DIR__ . '/PinGuard.php';
-require_once __DIR__ . '/Request.php';
-require_once __DIR__ . '/Settings.php';
-require_once __DIR__ . '/Api.php';
+spl_autoload_register(static function (string $class): void {
+    if (str_starts_with($class, 'Photoz\\')) {
+        $file = __DIR__ . '/' . substr($class, 7) . '.php';
+        if (preg_match('/^[A-Za-z0-9]+$/', substr($class, 7)) && is_file($file)) {
+            require_once $file;
+        }
+    }
+});
 
 set_exception_handler(static function (\Throwable $e): void {
-    error_log('Photoz: ' . $e);
+    // Never log request data: URLs and bodies can contain share tokens or device credentials.
+    error_log('Photoz: ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     if (!headers_sent()) {
         \Photoz\Response::error(500, 'internal_error', 'Something went wrong. Please try again.')->send();
     }
 });
 
+function photoz_config(): \Photoz\Config
+{
+    return \Photoz\Config::fromArray(\Photoz\Settings::apply(require dirname(__DIR__) . '/config.php'));
+}
+
 function photoz_api(): \Photoz\Api
 {
-    $config = \Photoz\Config::fromArray(\Photoz\Settings::apply(require dirname(__DIR__) . '/config.php'));
+    $config = photoz_config();
 
     return new \Photoz\Api(
         $config,
@@ -47,6 +43,8 @@ function photoz_api(): \Photoz\Api
         new \Photoz\Thumbnailer($config),
         \Photoz\EventStore::forConfig($config),
         \Photoz\PinGuard::forConfig($config),
+        \Photoz\PinGuard::forShareTokens($config),
+        \Photoz\DeviceRegistry::forConfig($config),
     );
 }
 
@@ -55,6 +53,23 @@ function photoz_handle(string $method): void
 {
     $request = \Photoz\Request::fromGlobals();
     $response = photoz_api()->{$method}($request);
+    header('X-Robots-Tag: noindex, nofollow, noimageindex');
+    $response->send($request->method !== 'HEAD');
+}
+
+/** GallerySync device API (api/v1/...). */
+function photoz_handle_v1(): void
+{
+    $config = photoz_config();
+    $request = \Photoz\Request::fromGlobals();
+    $api = new \Photoz\GallerySyncApi(
+        $config,
+        \Photoz\EventStore::forConfig($config),
+        \Photoz\DeviceRegistry::forConfig($config),
+        new \Photoz\PhotoLibrary($config, new \Photoz\MetadataCache($config->cacheDir)),
+        \Photoz\PinGuard::forDevices($config),
+    );
+    $response = $api->handle($request);
     header('X-Robots-Tag: noindex, nofollow, noimageindex');
     $response->send($request->method !== 'HEAD');
 }

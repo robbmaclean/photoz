@@ -1,0 +1,112 @@
+openapi: 3.1.0
+info:
+  title: Photoz GallerySync API
+  version: 1.0.0
+  description: |
+    REST API used by the GallerySync photobooth-app plugin to archive media in the Photoz gallery.
+    This document is the shared contract between the gallery (this repository) and the plugin.
+    Change it only together with the plugin project.
+
+    * The integration API version (`/api/v1`) is independent of the photobooth-app version. The
+      gallery interprets metadata with the adapter selected in App settings → "Photobooth-app version".
+    * Every request needs `Authorization: Bearer <device credential>`. Credentials are created per
+      booth in App settings → Photo booths; they are unrelated to event PINs, admin PINs and share tokens.
+    * Errors use `{"error": {"code", "message", "retryable"}}` (../error.schema.json). Only
+      `retryable: true` errors (and network failures) should be retried. Network errors, timeouts and
+      missing files never confirm archival or deletion.
+    * A booth may delete a local file only after a 200/201 acknowledgment whose `identifier`,
+      `file_role`, `revision` and `sha256` match what it sent.
+    * Uploads may arrive late, out of order and from several booths; the gallery decides event
+      membership (creating and activating events as needed) and returns it in the acknowledgment.
+servers:
+  - url: https://photoz.robbmaclean.com/api/v1
+security:
+  - device: []
+paths:
+  /media:
+    post:
+      summary: Archive one immutable file (a processed revision or a camera original)
+      description: |
+        Processed files are identified by (identifier, processed, revision); camera originals by
+        (identifier, original, sha256). An exact retry returns 200 with `duplicate: true`. Different
+        content for an existing processed revision returns 409 `revision_conflict` (never overwritten).
+        Tombstoned items, jobs or content return 410 `deleted` — stop uploading them.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [metadata, file]
+              properties:
+                metadata:
+                  description: JSON text (or a part with Content-Type application/json).
+                  $ref: gallerysync-v1/media-metadata.schema.json
+                file:
+                  type: string
+                  contentMediaType: application/octet-stream
+            encoding:
+              metadata:
+                contentType: application/json
+      responses:
+        "201": { description: Archived now, content: { application/json: { schema: { $ref: gallerysync-v1/archive-ack.schema.json } } } }
+        "200": { description: Already archived (exact retry), content: { application/json: { schema: { $ref: gallerysync-v1/archive-ack.schema.json } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: device_mismatch, $ref: "#/components/responses/Error" }
+        "409": { description: identifier_conflict or revision_conflict (terminal), $ref: "#/components/responses/Error" }
+        "410": { description: deleted (terminal; intentional deletion), $ref: "#/components/responses/Error" }
+        "413": { description: payload_too_large (terminal), $ref: "#/components/responses/Error" }
+        "415": { description: unsupported_media_type (terminal), $ref: "#/components/responses/Error" }
+        "422": { description: unsupported_version (terminal), integrity_mismatch (retryable), invalid_image or content_type_mismatch (terminal), $ref: "#/components/responses/Error" }
+        "429": { description: rate_limited (retryable), $ref: "#/components/responses/Error" }
+        "503": { description: archive_unavailable / media_unavailable (retryable), $ref: "#/components/responses/Error" }
+  /media/{identifier}:
+    get:
+      summary: Archival status of one of this device's media items
+      parameters:
+        - { name: identifier, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Archived or deleted, content: { application/json: { schema: { $ref: gallerysync-v1/media-status.schema.json } } } }
+        "404": { description: media_not_found, $ref: "#/components/responses/Error" }
+  /deletions:
+    post:
+      summary: Intentionally delete a media item or a whole capture job
+      description: The tombstone is stored before the response. Repeating an operation_id is safe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: gallerysync-v1/deletion-request.schema.json }
+      responses:
+        "200": { description: Deleted (tombstone stored), content: { application/json: { schema: { $ref: gallerysync-v1/deletion-ack.schema.json } } } }
+        "403": { description: forbidden (another device's media) or device_mismatch, $ref: "#/components/responses/Error" }
+        "409": { description: operation_conflict (operation_id reused for a different deletion), $ref: "#/components/responses/Error" }
+    get:
+      summary: Deletions of this device's media after a cursor
+      parameters:
+        - { name: cursor, in: query, required: false, schema: { type: string }, description: Opaque cursor from next_cursor; omit to start from the beginning. }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: A page of deletions, content: { application/json: { schema: { $ref: gallerysync-v1/deletion-list.schema.json } } } }
+        "400": { description: invalid_cursor, $ref: "#/components/responses/Error" }
+  /events/{event_id}/settings:
+    get:
+      summary: Event metadata and integration settings (never required for offline operation)
+      parameters:
+        - { name: event_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Event, content: { application/json: { schema: { $ref: gallerysync-v1/event.schema.json } } } }
+        "404": { description: event_not_found, $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    device:
+      type: http
+      scheme: bearer
+      description: Per-device credential (App settings → Photo booths). 401 unauthorized when missing, wrong or disabled.
+  responses:
+    Error:
+      description: Machine-readable error
+      content:
+        application/json:
+          schema: { $ref: error.schema.json }

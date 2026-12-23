@@ -11,6 +11,8 @@ declare(strict_types=1);
  *   <site root>/api/config.php                       (this file)
  *   <site root>/photobooth/media/processed_full/      (Photobooth-App uploads)
  *   <site root>/../photoz-cache/                     (app-owned cache, outside the web root)
+ *   <site root>/../photoz-data/                      (app-owned state: events, tokens, devices, settings)
+ *   <site root>/../photoz-archive/                   (GallerySync uploads, outside the web root)
  *
  * To override values on a server without editing this file, create
  * api/config.local.php returning an array with only the keys to change.
@@ -19,7 +21,8 @@ declare(strict_types=1);
  *
  * Some values can also be changed by admins on the App settings page; those are saved in
  * <dataDir>/settings.json and take precedence over this file and config.local.php:
- * adminPin, adminSessionMinutes, eventSessionDays, eventEndHour, collageWindowSeconds, newEventPin.
+ * adminPin, adminSessionMinutes, eventSessionDays, eventEndHour, collageWindowSeconds, newEventPin,
+ * photoboothVersion.
  */
 
 $siteRoot = dirname(__DIR__);
@@ -39,6 +42,16 @@ $config = [
     // session signing key, PIN attempt log). Must NOT be inside photobooth/ or the web root.
     'dataDir' => dirname($siteRoot) . '/photoz-data',
 
+    // Files uploaded by photo booths through the GallerySync API (content-addressed, immutable).
+    // Must NOT be inside photobooth/ or the web root. Back it up together with photoz-data.
+    'archiveDir' => dirname($siteRoot) . '/photoz-archive',
+
+    // Installed photobooth-app major version (App settings page). Selects the metadata adapter.
+    'photoboothVersion' => 'v9',
+
+    // Largest file a photo booth may upload (bytes). PHP's upload_max_filesize/post_max_size must allow it.
+    'maxUploadBytes' => 50 * 1024 * 1024,
+
     // Master PIN: unlocks every event and the admin tools (rename/edit/delete events).
     // Set your own on the server in api/config.local.php, e.g. ['adminPin' => '4826'].
     // The default 1234 is public: on a server it only works during the first 24 hours
@@ -49,7 +62,7 @@ $config = [
     // which ends at eventEndHour:00 on the following morning in this time zone.
     'timeZone' => 'America/Los_Angeles',
     'eventEndHour' => 6,
-    'eventPinDigits' => 4,
+    'eventPinDigits' => 6,
 
     // PIN for new events. Empty = a random eventPinDigits PIN per event. Setting a fixed PIN lets
     // you print it (or put it in the QR link as &pin=...) before the event starts; you can still
@@ -72,6 +85,10 @@ $config = [
     'pinAttemptsPerIp' => 8,
     'pinAttemptsGlobal' => 30,
     'pinGlobalLockoutMinutes' => 60,
+
+    // Malformed share tokens per IP per pinAttemptWindowMinutes (unknown well-formed tokens aren't counted:
+    // they are QR codes whose photo isn't uploaded yet). Booth sign-in failures have a separate counter.
+    'shareAttemptsPerIp' => 1000,
 
     // Lower-case file extensions that may be published.
     'extensions' => ['jpg', 'jpeg', 'png'],

@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { EventApi } from './event-api';
-import { EventListResponse, PhotoEvent } from './event.model';
+import { EventListResponse, EventRef, PhotoEvent } from './event.model';
 
 /** Shared, app-wide view of the event list and the admin state. */
 @Injectable({ providedIn: 'root' })
@@ -41,5 +41,18 @@ export class EventStore {
         this.errorSignal.set(true);
       }
     }
+  }
+
+  /**
+   * Event id and current slug for a URL segment (/events/{id|slug|old slug}). Known events resolve
+   * locally; others (e.g. a locked event bookmarked by slug) ask the server. Null when unknown.
+   */
+  async resolve(ref: string): Promise<EventRef | null> {
+    const wanted = ref.trim().toLowerCase();
+    const known = this.events().find((event) => String(event.id) === wanted || event.slug === wanted || (event.slugs ?? []).includes(wanted));
+    if (known) {
+      return { id: known.id, slug: known.slug };
+    }
+    return this.api.resolve(wanted);
   }
 }

@@ -12,6 +12,9 @@ describe('ArchivePage', () => {
     {
       id: 3,
       name: '',
+      slug: '2026-12-12',
+      sharing: true,
+      access: 'admin',
       start: '2026-12-13T03:00:00Z',
       end: '2026-12-13T09:30:00Z',
       photoCount: 12,
@@ -24,6 +27,9 @@ describe('ArchivePage', () => {
     {
       id: 1,
       name: 'Smith wedding',
+      slug: 'smith-wedding',
+      sharing: false,
+      access: 'admin',
       start: '2025-08-22T02:00:00Z',
       end: '2025-08-22T05:00:00Z',
       photoCount: 1,
@@ -79,7 +85,7 @@ describe('ArchivePage', () => {
     expect(links[0]?.querySelector('.event-label')?.textContent).toBe('12/12/2026+ Fall 2026');
     expect(links[0]?.querySelector('.event-count')?.textContent).toBe('(12 photos)');
     expect(links[0]?.querySelector('.badge')?.textContent).toBe('Current');
-    expect(links[0]?.getAttribute('href')).toBe('/events/3');
+    expect(links[0]?.getAttribute('href')).toBe('/events/2026-12-12');
     expect(links[0]?.title).toContain('Duration: 6 h 30 min');
     expect(links[1]?.querySelector('.event-label')?.textContent).toBe('08/21/2025 Smith wedding');
     expect(links[1]?.querySelector('.event-lock')).toBeNull();
