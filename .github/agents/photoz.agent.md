@@ -30,6 +30,12 @@ continue development (features, fixes, maintenance) without regressing anything 
 - Keep it simple, practical, portable and easy to maintain. Avoid overengineering and new dependencies.
 - It is a personal project: committing and pushing directly to `main` is fine when asked. Include the trailer
   `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` in commits.
+- **GitHub account: only `github-personal`.** The repo (`robbmaclean/photoz`) belongs to the owner's personal
+  account and `origin` is `git@github-personal:robbmaclean/photoz.git` (SSH host alias in `~/.ssh/config`). Use
+  only that remote/alias for all Git operations (fetch, pull, push, new remotes/clones). Never use the plain
+  `github.com` host, the work account (`robbmacleanhsi`, which `gh` and the GitHub MCP tools are signed in as)
+  or any work credentials for this project; don't use `gh`/GitHub MCP to change anything here unless the owner
+  asks and the personal account is active.
 - **Write Conventional Commits messages** — they drive the version (see "Versioning & CI/CD"). Choose the type
   deliberately: `feat:` for user-visible features (MINOR), `fix:`/`chore:`/`docs:`/`refactor:`/`test:`/`ci:` for
   everything else (PATCH), `!` or `BREAKING CHANGE:` only for genuinely breaking changes (MAJOR). Remember every
