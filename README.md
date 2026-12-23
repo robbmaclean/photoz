@@ -89,7 +89,7 @@ Versions are calculated by [GitVersion](https://gitversion.net/) from Git tags +
 | `+semver: minor` / `+semver: major` anywhere in the message | same as above (alternative syntax) |
 
 - The highest bump among all commits since the last tag wins; several commits still bump only once.
-- Each successful deploy tags the commit `vX.Y.Z` (pre-release `vX.Y.Z-branch.N` for manual branch deploys).
+- Each successful **production** deploy tags the commit `vX.Y.Z` (pre-release `vX.Y.Z-branch.N` for manual branch deploys to production). Staging deploys are not tagged.
 - The version (+ short commit SHA) is shown in the page footer, e.g. `Photoz v1.4.3 (abc1234)`.
   Dev server shows `dev`; local `docker compose run --rm build` shows `local`.
 - Preview locally: `docker run --rm -v "${PWD}:/repo" gittools/gitversion:7.0.2 /repo --output json --show-variable SemVer`
@@ -424,30 +424,45 @@ public repositories):
 
 | Trigger | What happens |
 | --- | --- |
-| Push to `main` | Version (GitVersion) → tests → build → Apache/PHP smoke test → **deploy** over SFTP → live-site check → tag `vX.Y.Z`. |
-| Manual (any branch) | Actions tab → **CI / Deploy** → **Run workflow** → pick a branch. Same steps; branches get a pre-release version like `1.3.0-my-branch.1`. |
+| Push to `main` | Version (GitVersion) → tests → build → Apache/PHP smoke test → **deploy to production** over SFTP → site check → tag `vX.Y.Z`. |
+| Manual (any branch) | Actions tab → **CI / Deploy** → **Run workflow** → pick a branch and a **target** from the dropdown (**staging** by default, or production). Same steps; branches get a pre-release version like `1.3.0-my-branch.1`. Only production deploys are tagged. |
+
+Test a branch on **https://staging.photoz.robbmaclean.com/** before merging: run the workflow on the branch with
+target *staging*, check the site, then merge to `main` (which deploys production).
 
 The deploy uses `lftp mirror --reverse` **without `--delete`**: it only uploads/overwrites files, so
 `photobooth/`, `api/config.local.php` and old bundles on the server are never removed. `index.html` is uploaded
 last so visitors never load a page that points at bundles that aren't there yet. The server's SSH host key is
 verified on every connection.
 
-**One-time setup** (GitHub → repository **Settings → Environments → New environment** → `production`), then add
-these **environment secrets**:
+**Separate data per target.** Photoz keeps its data in folders *next to* the site folder. The deploy writes
+`api/config.instance.php` so each target uses its own folders: production `photoz-data/`, `photoz-archive/`,
+`photoz-cache/` (unchanged), staging `photoz-staging-data/`, `photoz-staging-archive/`, `photoz-staging-cache/` and an
+empty `photoz-staging-media/` instead of a `photobooth/` folder. Staging therefore has its own events, PINs, admin
+PIN, photo booths and photos and can never change production data (the workflow refuses to give staging the
+production prefix). Server-side overrides still go in `api/config.local.php` of each site.
 
-| Secret | Value |
-| --- | --- |
-| `SFTP_HOST` | `photoz.robbmaclean.com` |
-| `SFTP_USERNAME` | `photozrm` |
-| `SFTP_PASSWORD` | the SFTP password (or use `SFTP_PRIVATE_KEY` instead, see below) |
-| `SFTP_KNOWN_HOSTS` | the server's SSH host keys — output of the command below |
+**One-time setup:** GitHub → repository **Settings → Environments** → create **`production`** and **`staging`**.
+Each environment gets the **same secret names** with its own values (environment secrets are only given to deploys
+of that environment):
+
+| Secret | production (example) | staging (example) |
+| --- | --- | --- |
+| `SFTP_HOST` | `photoz.robbmaclean.com` | `staging.photoz.robbmaclean.com` (or the same server host) |
+| `SFTP_USERNAME` | `photozrm` | the staging site's SFTP user |
+| `SFTP_PASSWORD` | SFTP password (or `SFTP_PRIVATE_KEY` instead, see below) | same idea |
+| `SFTP_KNOWN_HOSTS` | the server's SSH host keys — output of the command below | same command with the staging host |
+| `SFTP_REMOTE_PATH` | `/home/photozrm/photoz.robbmaclean.com` | `/home/<user>/staging.photoz.robbmaclean.com` |
 
 ```sh
 docker run --rm ubuntu:24.04 sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq openssh-client >/dev/null && ssh-keyscan photoz.robbmaclean.com 2>/dev/null | grep -v '^#'"
 ```
 
-Optional: environment **variable** `SFTP_REMOTE_PATH` (default `/home/photozrm/photoz.robbmaclean.com`). You can
+Optional environment **variables**: `SITE_URL` (address checked after the deploy; defaults to
+`https://photoz.robbmaclean.com` / `https://staging.photoz.robbmaclean.com`) and `STORAGE_PREFIX` (data folder names;
+defaults `photoz` / `photoz-staging`). An older `SFTP_REMOTE_PATH` *variable* still works but the secret wins. You can
 also add **Required reviewers** to the `production` environment if you want to approve each deploy.
+After the first staging deploy, sign in there with `1234` within 24 hours and set a staging admin PIN.
 
 Key-based login instead of a password: generate a key pair (inside Docker, e.g.
 `docker run --rm -it -v ./keys:/k ubuntu:24.04 sh -c "apt-get update -qq && apt-get install -y -qq openssh-client && ssh-keygen -t ed25519 -N '' -f /k/photoz_deploy"`),

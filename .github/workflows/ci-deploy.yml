@@ -1,18 +1,24 @@
 # Test, build, version, deploy and tag Photoz (DreamHost over SFTP).
 #
-#   push to main  -> tests + build + smoke test -> deploy -> tag vX.Y.Z
-#   manual run    -> Actions tab -> "CI / Deploy" -> Run workflow (any branch); branch builds get a
-#                    pre-release version (X.Y.Z-branch.N) and are deployed + tagged the same way
+#   push to main  -> tests + build + smoke test -> deploy to PRODUCTION -> tag vX.Y.Z
+#   manual run    -> Actions tab -> "CI / Deploy" -> Run workflow: pick a branch and a target
+#                    (dropdown, default "staging"). Branch builds get a pre-release version
+#                    (X.Y.Z-branch.N). Only production deploys are tagged.
 #
 # Version: GitVersion (GitVersion.yml) from tags + Conventional Commits messages. Nothing in the code
 # holds a version; it is stamped into index.html during the build.
 #
-# Required configuration (Settings -> Environments -> production), see README "Automated deployment":
-#   secrets:   SFTP_HOST, SFTP_USERNAME, SFTP_KNOWN_HOSTS, and SFTP_PASSWORD or SFTP_PRIVATE_KEY
-#   variables: SFTP_REMOTE_PATH (optional, defaults to /home/photozrm/photoz.robbmaclean.com)
+# Each target is a GitHub Environment (Settings -> Environments) with the SAME secret names, so
+# staging and production are configured independently (see README "Automated deployment"):
+#   secrets:   SFTP_HOST, SFTP_USERNAME, SFTP_KNOWN_HOSTS, SFTP_REMOTE_PATH,
+#              and SFTP_PASSWORD or SFTP_PRIVATE_KEY
+#   variables: SITE_URL (public address checked after the deploy) - optional, defaults to
+#              https://photoz.robbmaclean.com (production) / https://staging.photoz.robbmaclean.com (staging)
+#              STORAGE_PREFIX (optional) - names of the app's data folders next to the site folder,
+#              default "photoz" (production) / "photoz-staging" (staging); staging may never use "photoz"
 #
-# The deploy only uploads/overwrites files from dist/deploy. It never deletes remote files and
-# never touches the photobooth/ directory.
+# The deploy only uploads/overwrites files from dist/deploy (plus a generated api/config.instance.php).
+# It never deletes remote files and never touches the photobooth/ directory.
 
 name: CI / Deploy
 
@@ -20,6 +26,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
 
 permissions:
   contents: read
@@ -91,16 +105,46 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write # to create the version tag
+      contents: write # to create the version tag (production only)
+    # Pushes to main always go to production; manual runs use the dropdown (default staging).
     environment:
-      name: production
-      url: https://photoz.robbmaclean.com/
+      name: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'production' }}
+      url: ${{ steps.target.outputs.site_url }}
     concurrency:
-      group: deploy-production
+      group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.target || 'production' }}
       cancel-in-progress: false
     env:
       VERSION: ${{ needs.test-and-build.outputs.version }}
+      TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'production' }}
     steps:
+      - name: Resolve deploy target
+        id: target
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          STORAGE_PREFIX: ${{ vars.STORAGE_PREFIX }}
+        run: |
+          set -eu
+          case "$TARGET" in
+            production) default_url=https://photoz.robbmaclean.com; default_prefix=photoz ;;
+            staging) default_url=https://staging.photoz.robbmaclean.com; default_prefix=photoz-staging ;;
+            *) echo "Unknown target $TARGET" >&2; exit 1 ;;
+          esac
+          site_url="${SITE_URL:-$default_url}"
+          site_url="${site_url%/}"
+          prefix="${STORAGE_PREFIX:-$default_prefix}"
+          if ! printf '%s' "$prefix" | grep -Eq '^[a-z0-9][a-z0-9-]{0,40}$'; then
+            echo "STORAGE_PREFIX must use a-z, 0-9 and '-'" >&2; exit 1
+          fi
+          # Staging must never share the production data folders (events, PINs, devices, photos).
+          if [ "$TARGET" != production ] && [ "$prefix" = photoz ]; then
+            echo "STORAGE_PREFIX 'photoz' is reserved for production" >&2; exit 1
+          fi
+          {
+            echo "site_url=$site_url"
+            echo "storage_prefix=$prefix"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Deploying \`$VERSION\` to **$TARGET** ($site_url)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Download deployment artifact
         uses: actions/download-artifact@v8
         with:
@@ -115,6 +159,34 @@ jobs:
           test -f deploy/api/lib/.htaccess
           if [ -e deploy/photobooth ]; then echo "photobooth/ must never be deployed" >&2; exit 1; fi
 
+      - name: Write instance configuration (storage folders for this target)
+        env:
+          PREFIX: ${{ steps.target.outputs.storage_prefix }}
+        run: |
+          set -eu
+          # Folders next to the site folder (outside the web root), e.g. /home/user/photoz-staging-data.
+          # Staging also gets its own (empty) legacy media folder instead of the site's photobooth/.
+          media=""
+          if [ "$TARGET" != production ]; then
+            media="    'mediaDir' => \$home . '/$PREFIX-media',"
+          fi
+          cat > deploy/api/config.instance.php <<EOF
+          <?php
+
+          // Generated by the deploy workflow for the "$TARGET" target. Do not edit on the server:
+          // the next deploy overwrites it (use config.local.php for server-side overrides).
+          \$home = dirname(__DIR__, 2);
+
+          return [
+              'cacheDir' => \$home . '/$PREFIX-cache',
+              'dataDir' => \$home . '/$PREFIX-data',
+              'archiveDir' => \$home . '/$PREFIX-archive',
+          $media
+          ];
+          EOF
+          cat deploy/api/config.instance.php
+          if command -v php >/dev/null; then php -l deploy/api/config.instance.php; fi
+
       - name: Install lftp
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
 
@@ -125,18 +197,30 @@ jobs:
           SFTP_KNOWN_HOSTS: ${{ secrets.SFTP_KNOWN_HOSTS }}
           SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
           SFTP_PRIVATE_KEY: ${{ secrets.SFTP_PRIVATE_KEY }}
-          REMOTE_PATH: ${{ vars.SFTP_REMOTE_PATH || '/home/photozrm/photoz.robbmaclean.com' }}
+          # Secret per environment; the old repository/environment variable still works as a fallback.
+          SFTP_REMOTE_PATH: ${{ secrets.SFTP_REMOTE_PATH || vars.SFTP_REMOTE_PATH }}
+          PREFIX: ${{ steps.target.outputs.storage_prefix }}
         run: |
           set -eu
-          for name in SFTP_HOST SFTP_USERNAME SFTP_KNOWN_HOSTS; do
-            if [ -z "$(printenv "$name")" ]; then echo "Missing secret $name" >&2; exit 1; fi
+          for name in SFTP_HOST SFTP_USERNAME SFTP_KNOWN_HOSTS SFTP_REMOTE_PATH; do
+            if [ -z "$(printenv "$name" || true)" ]; then echo "Missing secret $name in the '$TARGET' environment" >&2; exit 1; fi
           done
           if [ -z "$SFTP_PASSWORD" ] && [ -z "$SFTP_PRIVATE_KEY" ]; then
-            echo "Set either SFTP_PASSWORD or SFTP_PRIVATE_KEY" >&2; exit 1
+            echo "Set either SFTP_PASSWORD or SFTP_PRIVATE_KEY in the '$TARGET' environment" >&2; exit 1
           fi
+          REMOTE_PATH="${SFTP_REMOTE_PATH%/}"
+          case "$REMOTE_PATH" in
+            /*) ;;
+            *) echo "SFTP_REMOTE_PATH must be an absolute path" >&2; exit 1 ;;
+          esac
           case "$REMOTE_PATH" in
             */photobooth|*/photobooth/*) echo "Refusing to deploy into photobooth/" >&2; exit 1 ;;
           esac
+          # Non-production targets get an empty legacy media folder (see config.instance.php).
+          mkdir_media=""
+          if [ "$TARGET" != production ]; then
+            mkdir_media="mkdir -p -f \"$(dirname "$REMOTE_PATH")/$PREFIX-media\""
+          fi
 
           # Verify the server's host key (protects against man-in-the-middle).
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
@@ -165,6 +249,7 @@ jobs:
           set sftp:auto-confirm no
           set sftp:connect-program "$ssh_cmd"
           $login
+          $mkdir_media
           cd "$REMOTE_PATH"
           mirror --reverse --verbose --no-perms --exclude-glob index.html deploy/ ./
           put deploy/index.html -o index.html
@@ -175,25 +260,31 @@ jobs:
         if: always()
         run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts
 
-      - name: Verify the live site
+      - name: Verify the deployed site
+        env:
+          SITE_URL: ${{ steps.target.outputs.site_url }}
         run: |
           sleep 5
-          curl -fsS -o /dev/null https://photoz.robbmaclean.com/
-          curl -fsS https://photoz.robbmaclean.com/api/events.php | grep -q '"activeEventId"'
-          code=$(curl -s -o /dev/null -w '%{http_code}' https://photoz.robbmaclean.com/photobooth/)
+          curl -fsS -o /dev/null "$SITE_URL/"
+          curl -fsS "$SITE_URL/api/events.php" | grep -q '"activeEventId"'
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/photobooth/")
           test "$code" = 404 || { echo "photobooth/ should return 404, got $code" >&2; exit 1; }
           # The GallerySync device API is routed (and refuses requests without a device credential).
-          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://photoz.robbmaclean.com/api/v1/media)
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$SITE_URL/api/v1/media")
           test "$code" = 401 || { echo "api/v1/media should return 401 without credentials, got $code" >&2; exit 1; }
-          # Warn (don't fail) while the public default admin PIN still works on the live site.
-          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"pin":"1234"}' https://photoz.robbmaclean.com/api/session.php)
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/api/config.instance.php")
+          test "$code" = 404 || { echo "api/config.instance.php must not be public, got $code" >&2; exit 1; }
+          # Warn (don't fail) while the public default admin PIN still works on the deployed site.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"pin":"1234"}' "$SITE_URL/api/session.php")
           if [ "$code" = 200 ]; then
-            echo "::warning::The default admin PIN 1234 still works on the live site. Set adminPin in api/config.local.php on the server."
+            echo "::warning::The default admin PIN 1234 still works on $SITE_URL. Set adminPin in api/config.local.php on the server."
           fi
-          curl -fsS https://photoz.robbmaclean.com/ | grep -q "name=\"photoz-version\" content=\"$VERSION " \
-            || { echo "Live site does not report version $VERSION" >&2; exit 1; }
+          curl -fsS "$SITE_URL/" | grep -q "name=\"photoz-version\" content=\"$VERSION " \
+            || { echo "$SITE_URL does not report version $VERSION" >&2; exit 1; }
 
       - name: Tag the deployed commit
+        # Version tags mark what is in production; staging deploys are not tagged.
+        if: env.TARGET == 'production'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -14,6 +14,7 @@ declare(strict_types=1);
  *   <site root>/../photoz-data/                      (app-owned state: events, tokens, devices, settings)
  *   <site root>/../photoz-archive/                   (GallerySync uploads, outside the web root)
  *
+ * The deploy workflow also writes api/config.instance.php (storage folders per deploy target).
  * To override values on a server without editing this file, create
  * api/config.local.php returning an array with only the keys to change.
  * config.local.php is not part of the deployment artifact, so redeploying
@@ -104,6 +105,16 @@ $config = [
     'thumbnailMaxSize' => 720,
     'thumbnailQuality' => 80,
 ];
+
+// Written by the deploy workflow for each deploy target (production, staging): separate storage
+// folders per site, so a staging site never reads or changes production data. Not in the repository.
+$instanceConfigFile = __DIR__ . '/config.instance.php';
+if (is_file($instanceConfigFile)) {
+    $instance = require $instanceConfigFile;
+    if (is_array($instance)) {
+        $config = array_replace($config, $instance);
+    }
+}
 
 $localConfigFile = __DIR__ . '/config.local.php';
 if (is_file($localConfigFile)) {

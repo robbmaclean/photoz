@@ -34,7 +34,7 @@ cp /backend-public/.htaccess /backend-public/robots.txt "$OUT/"
 mkdir -p "$OUT/api"
 cp /backend-public/api/*.php "$OUT/api/"
 cp -R /backend-public/api/lib "$OUT/api/lib"
-rm -f "$OUT/api/config.local.php"
+rm -f "$OUT/api/config.local.php" "$OUT/api/config.instance.php"
 
 # Safety net: the artifact must never contain the externally managed photo folder.
 if [ -e "$OUT/photobooth" ]; then
