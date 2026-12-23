@@ -38,9 +38,9 @@ continue development (features, fixes, maintenance) without regressing anything 
 - Never connect to the Raspberry Pi, or touch rclone/Photobooth-App configuration, and never deploy from your
   own session. Deployment happens via GitHub Actions (`.github/workflows/ci-deploy.yml`): push to `main` →
   **production**; manual dispatch → dropdown `target` (**staging** default, or production; staging =
-  https://staging.photoz.robbmaclean.com). Each target is a GitHub Environment with the same secret names
-  (`SFTP_HOST`, `SFTP_USERNAME`, `SFTP_KNOWN_HOSTS`, `SFTP_REMOTE_PATH`, `SFTP_PASSWORD` or `SFTP_PRIVATE_KEY`;
-  optional variables `SITE_URL`, `STORAGE_PREFIX`) — never hard-code hosts/paths in the workflow. Manual FileZilla
+  https://staging.photoz.robbmaclean.com). Each target is a GitHub Environment with the same names: secrets `SFTP_USERNAME`,
+  `SFTP_PASSWORD` or `SFTP_PRIVATE_KEY`; variables `SFTP_HOST`, `SFTP_KNOWN_HOSTS`, `SFTP_REMOTE_PATH`
+  (optional `SITE_URL`, `STORAGE_PREFIX`) — never hard-code hosts/paths in the workflow. Manual FileZilla
   upload of `dist/deploy/` is the fallback. The deploy must never delete
   remote files (no `--delete`) and must never touch `photobooth/`.
 - Never use real personal photos in tests or upload them anywhere; use generated images (`docker compose run --rm samples`).

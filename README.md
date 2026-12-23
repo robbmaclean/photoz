@@ -443,24 +443,24 @@ PIN, photo booths and photos and can never change production data (the workflow 
 production prefix). Server-side overrides still go in `api/config.local.php` of each site.
 
 **One-time setup:** GitHub → repository **Settings → Environments** → create **`production`** and **`staging`**.
-Each environment gets the **same secret names** with its own values (environment secrets are only given to deploys
-of that environment):
+Each environment gets the **same names** with its own values. Only the login is secret; the rest are
+**environment variables** (visible in the GitHub UI). Both are only given to deploys of that environment:
 
-| Secret | production (example) | staging (example) |
-| --- | --- | --- |
-| `SFTP_HOST` | `photoz.robbmaclean.com` | `staging.photoz.robbmaclean.com` (or the same server host) |
-| `SFTP_USERNAME` | `photozrm` | the staging site's SFTP user |
-| `SFTP_PASSWORD` | SFTP password (or `SFTP_PRIVATE_KEY` instead, see below) | same idea |
-| `SFTP_KNOWN_HOSTS` | the server's SSH host keys — output of the command below | same command with the staging host |
-| `SFTP_REMOTE_PATH` | `/home/photozrm/photoz.robbmaclean.com` | `/home/<user>/staging.photoz.robbmaclean.com` |
+| Name | Kind | production (example) | staging (example) |
+| --- | --- | --- | --- |
+| `SFTP_USERNAME` | secret | `photozrm` | the staging site's SFTP user |
+| `SFTP_PASSWORD` | secret | SFTP password (or secret `SFTP_PRIVATE_KEY` instead, see below) | same idea |
+| `SFTP_HOST` | variable | `photoz.robbmaclean.com` | `staging.photoz.robbmaclean.com` (or the same server host) |
+| `SFTP_KNOWN_HOSTS` | variable | the server's SSH host keys (public) — output of the command below | same command with the staging host |
+| `SFTP_REMOTE_PATH` | variable | `/home/photozrm/photoz.robbmaclean.com` | `/home/<user>/staging.photoz.robbmaclean.com` |
 
 ```sh
 docker run --rm ubuntu:24.04 sh -c "apt-get update -qq >/dev/null && apt-get install -y -qq openssh-client >/dev/null && ssh-keyscan photoz.robbmaclean.com 2>/dev/null | grep -v '^#'"
 ```
 
-Optional environment **variables**: `SITE_URL` (address checked after the deploy; defaults to
+Optional environment variables: `SITE_URL` (address checked after the deploy; defaults to
 `https://photoz.robbmaclean.com` / `https://staging.photoz.robbmaclean.com`) and `STORAGE_PREFIX` (data folder names;
-defaults `photoz` / `photoz-staging`). An older `SFTP_REMOTE_PATH` *variable* still works but the secret wins. You can
+defaults `photoz` / `photoz-staging`). You can
 also add **Required reviewers** to the `production` environment if you want to approve each deploy.
 After the first staging deploy, sign in there with `1234` within 24 hours and set a staging admin PIN.
 
