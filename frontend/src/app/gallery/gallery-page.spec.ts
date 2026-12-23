@@ -363,13 +363,13 @@ describe('GalleryPage', () => {
         mediaType: 'image',
         revisionNumber: 2,
         url: 'api/image.php?photo=m1&file=rev2',
-        revisions: [file(2, 'rev2'), file(1, 'rev1')],
+        revisions: [file(2, 'rev2'), file(1, 'rev1'), file(0, 'rev0')],
         cameraOriginals: [file(null, 'raw')],
       }),
     ];
     const harness = await render('/events/party/photo/m1');
     const versions = Array.from(el(harness).querySelectorAll<HTMLElement>('dialog .versions li'));
-    expect(versions.map((v) => v.textContent?.trim())).toEqual(['Latest', 'Version 1', 'Camera original']);
+    expect(versions.map((v) => v.textContent?.trim())).toEqual(['Latest', 'Filter 1', 'No filter', 'Camera original']);
     expect(viewerImage(harness)?.getAttribute('src')).toContain('rev2');
 
     versions[1]?.querySelector<HTMLButtonElement>('button')?.click();

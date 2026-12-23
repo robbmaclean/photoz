@@ -50,12 +50,20 @@ export interface PhotoVersion {
 
 const SWIPE_THRESHOLD_PX = 60;
 
+/**
+ * Label of an earlier processed revision. Photobooth-app starts at revision 0 (the processed photo before
+ * any filter) and increments the revision each time a filter is applied.
+ */
+export function revisionLabel(revision: number | null): string {
+  return revision === null || revision <= 0 ? 'No filter' : `Filter ${revision}`;
+}
+
 /** Versions to offer: all processed revisions (when there is more than one) and the camera originals. */
 export function photoVersions(photo: Photo): PhotoVersion[] {
   const versions: PhotoVersion[] = [];
   if (photo.revisions.length > 1) {
     photo.revisions.forEach((file, index) => {
-      versions.push({ key: index === 0 ? null : String(file.revision), label: index === 0 ? 'Latest' : `Version ${file.revision}`, file });
+      versions.push({ key: index === 0 ? null : String(file.revision), label: index === 0 ? 'Latest' : revisionLabel(file.revision), file });
     });
   }
   photo.cameraOriginals.forEach((file, index) => {
