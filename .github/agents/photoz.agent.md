@@ -36,10 +36,12 @@ continue development (features, fixes, maintenance) without regressing anything 
   push to `main` deploys to production.
 - Keep the README (and `contracts/` when the API changes) up to date with any change you make.
 - Never connect to the Raspberry Pi, or touch rclone/Photobooth-App configuration, and never deploy from your
-  own session. Deployment happens via GitHub Actions (`.github/workflows/ci-deploy.yml`) on push to `main` or
-  manual dispatch, using
-  `production` environment secrets (`SFTP_HOST`, `SFTP_USERNAME`, `SFTP_KNOWN_HOSTS`, `SFTP_PASSWORD` or
-  `SFTP_PRIVATE_KEY`). Manual FileZilla upload of `dist/deploy/` is the fallback. The deploy must never delete
+  own session. Deployment happens via GitHub Actions (`.github/workflows/ci-deploy.yml`): push to `main` →
+  **production**; manual dispatch → dropdown `target` (**staging** default, or production; staging =
+  https://staging.photoz.robbmaclean.com). Each target is a GitHub Environment with the same secret names
+  (`SFTP_HOST`, `SFTP_USERNAME`, `SFTP_KNOWN_HOSTS`, `SFTP_REMOTE_PATH`, `SFTP_PASSWORD` or `SFTP_PRIVATE_KEY`;
+  optional variables `SITE_URL`, `STORAGE_PREFIX`) — never hard-code hosts/paths in the workflow. Manual FileZilla
+  upload of `dist/deploy/` is the fallback. The deploy must never delete
   remote files (no `--delete`) and must never touch `photobooth/`.
 - Never use real personal photos in tests or upload them anywhere; use generated images (`docker compose run --rm samples`).
 
@@ -346,16 +348,23 @@ Known limitation: mid-file corruption with an intact header/trailer passes (no f
 
 ## Versioning & CI/CD
 
-- **Workflow** `.github/workflows/ci-deploy.yml`, triggers: push to `main` and `workflow_dispatch` (any branch).
+- **Workflow** `.github/workflows/ci-deploy.yml`, triggers: push to `main` (→ production) and `workflow_dispatch`
+  (any branch, `inputs.target` choice staging|production, default staging). Target expression:
+  `github.event_name == 'workflow_dispatch' && inputs.target || 'production'` (environment name + concurrency group).
   No PR trigger. Jobs: `test-and-build` (checkout `fetch-depth: 0` → `gittools/actions/gitversion/setup@v5.0.0`
   with `versionSpec: 7.0.x` → `gitversion/execute@v5.0.0` → docker image build → tests → build → smoke test →
-  upload artifact with `include-hidden-files: true`) and `deploy` (environment `production`,
-  `permissions: contents: write`, lftp SFTP upload, live-site check incl. version meta, then tag).
+  upload artifact with `include-hidden-files: true`) and `deploy` (environment = target, resolve `SITE_URL` /
+  `STORAGE_PREFIX` → write `api/config.instance.php` (per-target data/archive/cache folders next to the site,
+  staging also its own empty `<prefix>-media`; staging may never use prefix `photoz`) → lftp SFTP upload →
+  site check incl. version meta → tag (**production only**)).
+- **Staging isolation:** the app's storage defaults are `<site>/../photoz-*`, so a second site under the same home
+  folder would share production data without `config.instance.php`. `config.php` loads it between the defaults and
+  `config.local.php`; `build-deploy.sh` never ships one.
 - **GitVersion 7** (`GitVersion.yml`, v7 schema: top-level `workflow:` + `calculation:`): `GitHubFlow/v1` preset,
   `next-version: 1.0.0`, `main` in `ContinuousDeployment` mode (clean `X.Y.Z`, no `-N`), other branches give
   `X.Y.Z-<branch>.N`. Bump regexes = Conventional Commits (+ native `+semver:` keywords). Note `+semver: none`
   does NOT prevent the PATCH bump on main (main always increments). Outputs used: `semVer`, `shortSha`.
-- **Tagging:** after a verified deploy, `gh api repos/$GITHUB_REPOSITORY/git/refs` creates lightweight tag
+- **Tagging:** after a verified **production** deploy, `gh api repos/$GITHUB_REPOSITORY/git/refs` creates lightweight tag
   `v<semVer>` on `$GITHUB_SHA`; re-deploying an already-tagged commit is a no-op, an existing tag on a different
   commit fails the job. Branch pre-release tags don't disturb `main`'s versions (verified).
 - **Version in the app:** no version lives in source (`package.json` stays `0.0.0`, private/unused).
