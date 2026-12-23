@@ -41,6 +41,9 @@ continue development (features, fixes, maintenance) without regressing anything 
   everything else (PATCH), `!` or `BREAKING CHANGE:` only for genuinely breaking changes (MAJOR). Remember every
   push to `main` deploys to production.
 - Keep the README (and `contracts/` when the API changes) up to date with any change you make.
+- When the owner asks for a prompt to paste into another agent (e.g. for the GallerySync plugin project), present
+  it as plain text inside a single fenced code block (```text … ```), self-contained and without Markdown
+  formatting inside, so the whole thing can be copied in one click.
 - Never connect to the Raspberry Pi, or touch rclone/Photobooth-App configuration, and never deploy from your
   own session. Deployment happens via GitHub Actions (`.github/workflows/ci-deploy.yml`): push to `main` →
   **production**; manual dispatch → dropdown `target` (**staging** default, or production; staging =
@@ -184,7 +187,8 @@ continue development (features, fixes, maintenance) without regressing anything 
   - `viewer/` — `<dialog>` viewer, Download (of the shown version), **Share** (copies a server-issued photo link;
     toast "Share link copied to clipboard"), admin **Regenerate Share Token** and **Delete**; sections below the
     photo (stage scrolls, `.with-originals`): "Original photos (n)" (collage components) and "Versions (n)"
-    (`photoVersions()`: Latest + earlier revisions when > 1, camera originals) selecting `?revision=`; for an
+    (`photoVersions()`: Latest + earlier revisions when > 1, labelled by `revisionLabel()` — rev 0 "No filter", rev n
+    "Filter n" (photobooth-app revisions start at 0; 0 is legit, not a duplicate upload) — camera originals) selecting `?revision=`; for an
     original a "View collage" button in the bar, for an older version "View latest".
   - **URL is the viewer state**: `/events/{slug}/photo/{id}[?revision=…]` (bound with `withComponentInputBinding`).
     Opening from the gallery pushes history (close = `Location.back()`); stepping uses `replaceUrl`; closing a
