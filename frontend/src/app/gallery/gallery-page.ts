@@ -88,6 +88,8 @@ export class GalleryPage {
   /** Grid items: originals are hidden behind their collage. */
   protected readonly galleryPhotos = computed(() => this.store.photos().filter((photo) => !photo.collageId));
   protected readonly visiblePhotos = computed(() => this.galleryPhotos().slice(0, this.visibleCount()));
+  /** Private events show photo-only guests their own photos instead of a PIN prompt (there is no guest PIN). */
+  protected readonly privateEvent = computed(() => this.events.currentEvent()?.visibility === 'private');
 
   private readonly requestedId = computed(() => (this.photoId() ?? this.photo())?.trim() || null);
   /** Resets whenever a different photo is requested. */
@@ -98,7 +100,7 @@ export class GalleryPage {
   protected readonly viewerView = computed<ViewerView | null>(() => {
     const id = this.requestedId();
     const status = this.store.status();
-    if (!id || this.resolveState() !== 'ready' || status === 'locked' || status === 'not-found') {
+    if (!id || this.resolveState() !== 'ready' || status === 'locked' || status === 'private' || status === 'not-found') {
       return null;
     }
     const photos = this.store.photos();

@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { EventListResponse, EventRef, LocateResponse, SessionResponse } from './event.model';
+import { EventListResponse, EventRef, EventVisibility, LocateResponse, SessionResponse } from './event.model';
 import { ApiErrorResponse } from '../photos/photo.model';
 import { PHOTOZ_CONFIG } from '../photoz.config';
 
@@ -13,13 +13,15 @@ export class EventApiError extends Error {
   }
 }
 
-/** Changes to an event (admin). `pin` undefined = unchanged, '' = remove the PIN (open event). */
+/** Changes to an event (admin). Optional fields: undefined = unchanged. */
 export interface EventUpdate {
   name: string;
   start: string;
   end: string;
+  visibility?: EventVisibility;
+  /** 4–12 digits (required by PIN-protected events). */
   pin?: string;
-  /** New or previously used URL slug; undefined = unchanged. */
+  /** New or previously used URL slug. */
   slug?: string;
   sharing?: boolean;
 }
@@ -78,7 +80,7 @@ export class EventApi {
 
   updateEvent(id: number, update: EventUpdate): Promise<EventRef> {
     const body: Record<string, unknown> = { id, action: 'update', name: update.name, start: update.start, end: update.end };
-    for (const key of ['pin', 'slug', 'sharing'] as const) {
+    for (const key of ['visibility', 'pin', 'slug', 'sharing'] as const) {
       if (update[key] !== undefined) {
         body[key] = update[key];
       }

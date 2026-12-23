@@ -18,7 +18,7 @@
     "Event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "slug", "start", "end", "photoCount", "firstPhotoAt", "lastPhotoAt", "unlocked", "open", "sharing", "access"],
+      "required": ["id", "name", "slug", "start", "end", "photoCount", "firstPhotoAt", "lastPhotoAt", "unlocked", "visibility", "sharing", "access"],
       "properties": {
         "id": { "type": "integer", "minimum": 1, "description": "Immutable id assigned when the event is created; /events/{id} keeps working." },
         "name": { "type": "string", "maxLength": 80, "description": "Empty unless an admin set one (the UI then shows e.g. \"Fall 2026\")." },
@@ -29,11 +29,11 @@
         "photoCount": { "type": "integer", "minimum": 0, "description": "Gallery items: a collage counts once; its original photos and older revisions are not counted." },
         "firstPhotoAt": { "type": ["string", "null"], "format": "date-time" },
         "lastPhotoAt": { "type": ["string", "null"], "format": "date-time" },
-        "unlocked": { "type": "boolean", "description": "True when this browser may view all of the event's photos (always true for open events and admins)." },
-        "open": { "type": "boolean", "description": "True when the event has no PIN: anyone with the link can view it." },
-        "sharing": { "type": "boolean", "description": "Event sharing policy: share links grant event-wide access, Share Event and the PIN are shown." },
-        "access": { "enum": ["admin", "open", "pin", "share", "photo", "none"], "description": "How this browser can see the event: admin, open event, event PIN, event-wide share link, photo share links only, or nothing." },
-        "pin": { "type": "string", "pattern": "^([0-9]{4,12})?$", "description": "Event PIN (empty = open event). Admins always; guests with pin/share access only while sharing is enabled." }
+        "unlocked": { "type": "boolean", "description": "True when this browser may view all of the event's photos (always true for public events and admins)." },
+        "visibility": { "enum": ["public", "pin", "private"], "description": "Event access setting: public (anyone with the link can browse it), pin (PIN-protected: guests need the event PIN or, while sharing is on, an event-wide share link), private (guests can't browse it; their photo share links / QR codes only show their own photos)." },
+        "sharing": { "type": "boolean", "description": "Event sharing policy of PIN-protected events (ignored otherwise): share links grant event-wide access, Share Event and the PIN are shown. Public events can always be shared; private events never." },
+        "access": { "enum": ["admin", "open", "pin", "share", "photo", "none"], "description": "How this browser can see the event: admin, public event, event PIN, event-wide share link, photo share links only, or nothing." },
+        "pin": { "type": "string", "pattern": "^([0-9]{4,12})?$", "description": "Event PIN (only used by PIN-protected events; may be empty for other events). Admins always; guests with pin/share access to a PIN-protected event only while sharing is enabled." }
       }
     }
   }

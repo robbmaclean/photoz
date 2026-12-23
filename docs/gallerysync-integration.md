@@ -45,6 +45,7 @@ decided and why.
 - Otherwise the *effective time*: the capture time if `capture_time_trusted`, or if plausible (≥ 2015 and ≤ receipt + 10 min); else the receipt time.
 - Containing event (latest start wins) → that event. After the newest event's end → a **new active event** (start = time, end = 06:00 next morning, previous newest shrinks to its last photo, default slug = date, random 6-digit PIN or `newEventPin`, sharing on) — atomically in the same lock as the upload, so concurrent first uploads from several booths create one event.
 - Between existing events (a booth uploading a past night late) → a **new event of its own** ending at the earlier of its default end and the next event's start. It is not merged into the newest event.
+- Events are never removed by deletions of their photos. An event that has ended with 0 gallery photos (e.g. test shots deleted from the booth or the gallery, or only hidden components/camera originals arrived) stays stored but is hidden from `events.php` and is never the current event (`EventCatalog::isHidden()`).
 - Admin correction: editing an event's start/end moves GallerySync jobs whose (earliest) time falls into the new range (and jobs of the edited event to whichever event now contains them).
 
 ### Collages, revisions, legacy photos

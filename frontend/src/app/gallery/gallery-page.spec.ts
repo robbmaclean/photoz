@@ -41,7 +41,7 @@ describe('GalleryPage', () => {
         firstPhotoAt: null,
         lastPhotoAt: null,
         unlocked: !locked,
-        open: false,
+        visibility: 'pin',
         sharing: true,
         access: admin ? 'admin' : locked ? 'none' : 'pin',
       },
@@ -375,7 +375,15 @@ describe('GalleryPage', () => {
     expect(path()).toBe('/events/party/photo/m1?revision=1');
     expect(viewerImage(harness)?.getAttribute('src')).toContain('rev1');
     expect(el(harness).querySelector('dialog .actions a')?.getAttribute('href')).toContain('rev1');
+    expect(el(harness).querySelectorAll('dialog .versions .version-close')).toHaveLength(1);
 
+    el(harness).querySelector<HTMLButtonElement>('dialog .versions li.current .version-close')?.click();
+    await settle(harness);
+    expect(path()).toBe('/events/party/photo/m1');
+    expect(el(harness).querySelector('dialog .versions .version-close')).toBeNull();
+
+    el(harness).querySelectorAll<HTMLButtonElement>('dialog .versions li button')[1]?.click();
+    await settle(harness);
     el(harness).querySelector<HTMLButtonElement>('dialog .bar-link')?.click();
     await settle(harness);
     expect(path()).toBe('/events/party/photo/m1');

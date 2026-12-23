@@ -15,7 +15,7 @@
       "firstPhotoAt": "2026-12-13T03:15:30Z",
       "lastPhotoAt": "2026-12-13T08:41:02Z",
       "unlocked": true,
-      "open": false,
+      "visibility": "pin",
       "sharing": true,
       "access": "pin",
       "pin": "482913"
@@ -30,7 +30,7 @@
       "firstPhotoAt": "2026-12-04T02:00:00Z",
       "lastPhotoAt": "2026-12-04T06:20:00Z",
       "unlocked": false,
-      "open": false,
+      "visibility": "pin",
       "sharing": false,
       "access": "photo"
     }

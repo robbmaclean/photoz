@@ -56,6 +56,7 @@ const errorCodes: Record<ApiErrorResponse['error']['code'], true> = {
   token_not_found: true,
   token_revoked: true,
   sharing_disabled: true,
+  private_event: true,
   device_not_found: true,
   unauthorized: true,
   rate_limited: true,

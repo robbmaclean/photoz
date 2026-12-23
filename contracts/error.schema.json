@@ -15,7 +15,7 @@
         "code": {
           "enum": [
             "invalid_photo", "photo_not_found", "invalid_request", "event_not_found", "locked", "wrong_pin", "too_many_attempts", "forbidden", "method_not_allowed", "media_unavailable", "internal_error",
-            "token_not_found", "token_revoked", "sharing_disabled", "device_not_found",
+            "token_not_found", "token_revoked", "sharing_disabled", "private_event", "device_not_found",
             "unauthorized", "rate_limited", "not_found", "unsupported_version", "invalid_metadata", "unsupported_media_type", "device_mismatch", "payload_too_large", "upload_incomplete", "integrity_mismatch", "invalid_image", "content_type_mismatch", "identifier_conflict", "revision_conflict", "deleted", "archive_unavailable", "media_not_found", "operation_conflict", "invalid_cursor"
           ]
         },

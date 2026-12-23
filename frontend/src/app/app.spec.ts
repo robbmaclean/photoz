@@ -20,7 +20,7 @@ describe('App shell access indicator', () => {
     adminExpiresAt: admin ? '2099-01-01T00:00:00Z' : null,
     unlockedEventIds: guest ? [1] : [],
     unassignedPhotoCount: 0,
-    events: [{ id: 1, name: 'Party', slug: 'party', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: 1, firstPhotoAt: null, lastPhotoAt: null, unlocked: admin || guest || open, open, sharing, access: admin ? 'admin' : open ? 'open' : guest ? 'pin' : 'none', ...(admin || (guest && sharing) ? { pin } : {}) }],
+    events: [{ id: 1, name: 'Party', slug: 'party', start: '2026-12-18T19:00:00Z', end: '2026-12-19T14:00:00Z', photoCount: 1, firstPhotoAt: null, lastPhotoAt: null, unlocked: admin || guest || open, visibility: open ? 'public' : 'pin', sharing, access: admin ? 'admin' : open ? 'open' : guest ? 'pin' : 'none', ...(admin || (guest && sharing) ? { pin } : {}) }],
   });
   let lockAdmin: ReturnType<typeof vi.fn>;
   let updateEvent: ReturnType<typeof vi.fn>;
@@ -151,7 +151,7 @@ describe('App shell access indicator', () => {
     expect(el.querySelector('dialog app-pin-prompt')?.hasAttribute('admin')).toBe(false);
   });
 
-  it('lets admins edit the event in view from the header, including removing its PIN', async () => {
+  it('lets admins edit the event in view from the header, including making it public', async () => {
     const fixture = await render();
     const el = fixture.nativeElement as HTMLElement;
 
@@ -163,12 +163,13 @@ describe('App shell access indicator', () => {
       ?.querySelector('input');
     expect(pinInput?.value).toBe(pin);
 
-    pinInput!.value = '';
-    pinInput!.dispatchEvent(new Event('input'));
+    const publicOption = form!.querySelector<HTMLInputElement>('input[type="radio"][value="public"]')!;
+    publicOption.checked = true;
+    publicOption.dispatchEvent(new Event('change'));
     form!.dispatchEvent(new Event('submit'));
     await vi.waitFor(() => expect(updateEvent).toHaveBeenCalled());
     expect(updateEvent.mock.calls[0]?.[0]).toBe(1);
-    expect(updateEvent.mock.calls[0]?.[1]).toMatchObject({ pin: '' });
+    expect(updateEvent.mock.calls[0]?.[1]).toMatchObject({ visibility: 'public' });
   });
 
   it('shows the PIN with a copy button and a Share Event action while sharing is on', async () => {

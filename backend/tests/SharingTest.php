@@ -201,6 +201,40 @@ final class SharingTest extends TestCase
         $this->assertSame(403, $this->call('share', [], $qrGuest, ['action' => 'revoke', 'scope' => 'event', 'eventId' => 1])->status);
     }
 
+    public function testPrivateEventsOnlyShowGuestsTheirOwnPhotos(): void
+    {
+        $this->eventWithTwoPhotos();
+        $pin = $this->decode($this->call('listEvents', cookie: $this->adminCookieFor()))['events'][0]['pin'];
+        $pinCookie = self::cookieOf($this->call('session', [], null, ['pin' => $pin, 'eventId' => 1]));
+        $eventLink = $this->decode($this->call('share', [], $this->adminCookieFor(), ['action' => 'issue', 'type' => 'event', 'eventId' => 1]))['token'];
+
+        $this->updateEvent(['visibility' => 'private']);
+
+        [$response, $cookie] = $this->open(self::QR);
+        $this->assertSame('photo', $this->decode($response)['access'], 'sharing is on, but private events never grant event-wide access');
+        $this->assertSame(200, $this->image('shared', $cookie));
+        $this->assertSame(401, $this->image('other', $cookie));
+        $list = $this->decode($this->call('listPhotos', ['event' => '1'], $cookie));
+        $this->assertTrue($list['restricted']);
+        $this->assertSame([self::uuid('shared')], array_column($list['photos'], 'id'));
+        $event = $this->decode($this->call('listEvents', cookie: $cookie))['events'][0];
+        $this->assertSame(['private', 'photo'], [$event['visibility'], $event['access']]);
+        $this->assertArrayNotHasKey('pin', $event);
+        $this->assertSame(200, $this->call('share', [], $cookie, ['action' => 'issue', 'type' => 'photo', 'photo' => self::uuid('shared')])->status, 'guests can share their own photos');
+        $this->assertSame(403, $this->call('share', [], $cookie, ['action' => 'issue', 'type' => 'event', 'eventId' => 1])->status);
+
+        $locked = $this->call('listPhotos', ['event' => '1']);
+        $this->assertSame([401, 'private_event'], [$locked->status, $this->decode($locked)['error']['code']]);
+        $this->assertSame(401, $this->image('other', $pinCookie), 'earlier PIN sign-ins no longer browse the event');
+        $this->assertSame(403, $this->call('session', [], null, ['pin' => $pin, 'eventId' => 1])->status, 'the PIN no longer signs in');
+        $this->assertSame('none', $this->decode($this->open($eventLink)[0])['access'], 'event links grant nothing');
+        $this->assertSame(200, $this->image('other', $this->adminCookieFor()), 'admins see everything');
+        $this->assertFalse($this->decode($this->upload($this->booth, ['identifier' => 'third', 'job_identifier' => 'job-third']))['event']['settings']['event_sharing_enabled']);
+
+        $this->updateEvent(['visibility' => 'pin']);
+        $this->assertSame(200, $this->image('other', $cookie), 'back to PIN protection with sharing on: the QR code opens the event again');
+    }
+
     public function testRegeneratingAPhotoShareTokenOnlyAffectsThatPhoto(): void
     {
         $this->eventWithTwoPhotos();

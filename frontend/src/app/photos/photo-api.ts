@@ -1,11 +1,13 @@
 import { Injectable, inject } from '@angular/core';
-import { PhotoListResponse } from './photo.model';
+import { ApiErrorResponse, PhotoListResponse } from './photo.model';
 import { PHOTOZ_CONFIG } from '../photoz.config';
 
 export class PhotoApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Server error code (e.g. `locked`, `private_event`), when the response had one. */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -25,7 +27,8 @@ export class PhotoApi {
   /**
    * Returns the event's photos (only the shared ones, `restricted`, for photo-only guests), or `null`
    * when they have not changed since the last call.
-   * Throws PhotoApiError with status 401 when the event is locked (PIN required), 404 when it does not exist.
+   * Throws PhotoApiError with status 401 when the event is locked (PIN required; code `private_event` for
+   * private events), 404 when it does not exist.
    */
   async fetchPhotos(eventId: number): Promise<PhotoListResponse | null> {
     const headers: Record<string, string> = { Accept: 'application/json' };
@@ -41,7 +44,8 @@ export class PhotoApi {
       // The caller clears its photos on errors such as 401 (locked), so the next
       // successful request must fetch the full list instead of getting a 304.
       this.etag = null;
-      throw new PhotoApiError(`Photo list request failed (${response.status})`, response.status);
+      const body = (await response.json().catch(() => null)) as Partial<ApiErrorResponse> | null;
+      throw new PhotoApiError(`Photo list request failed (${response.status})`, response.status, body?.error?.code);
     }
 
     const body = (await response.json()) as Partial<PhotoListResponse>;

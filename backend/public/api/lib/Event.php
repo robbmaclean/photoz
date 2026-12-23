@@ -8,14 +8,24 @@ namespace Photoz;
  * One photo burst. Times are Unix timestamps. The PIN is only sent to admins and (when event
  * sharing is enabled) to guests with event-wide access.
  *
+ *   visibility             who can browse the event (admins always can):
+ *                            public   anyone with the link
+ *                            pin      guests with the event PIN (or an event-wide share link while sharing is on)
+ *                            private  nobody: guests only see the photos of their own share links (QR codes)
+ *                          Events stored before this setting existed: empty PIN = public, else pin.
  *   slug / slugs           current URL slug and every slug the event ever had (aliases are permanent)
- *   sharing                event sharing policy (share links grant event-wide access when true)
+ *   sharing                event sharing policy of PIN-protected events (share links grant event-wide access when true)
  *   authGeneration         incremented when the PIN changes: guest sessions from older generations are ignored
  *   eventTokenEpoch        incremented when the event's share links are revoked (new links get new tokens)
  *   photoTokensRevokedAt   last time all photo share links of the event were revoked (0 = never)
  */
 final readonly class Event
 {
+    public const PUBLIC = 'public';
+    public const PIN = 'pin';
+    public const PRIVATE = 'private';
+    public const VISIBILITIES = [self::PUBLIC, self::PIN, self::PRIVATE];
+
     /** @param list<string> $slugs */
     public function __construct(
         public int $id,
@@ -29,7 +39,14 @@ final readonly class Event
         public int $authGeneration = 0,
         public int $eventTokenEpoch = 0,
         public int $photoTokensRevokedAt = 0,
+        public string $visibility = self::PIN,
     ) {
+    }
+
+    /** Event share links (and Share Event) work: public events, and PIN-protected events with sharing on. */
+    public function eventSharing(): bool
+    {
+        return $this->visibility === self::PUBLIC || ($this->visibility === self::PIN && $this->sharing);
     }
 
     public function contains(int $time): bool
@@ -63,6 +80,7 @@ final readonly class Event
             'authGeneration' => $this->authGeneration,
             'eventTokenEpoch' => $this->eventTokenEpoch,
             'photoTokensRevokedAt' => $this->photoTokensRevokedAt,
+            'visibility' => $this->visibility,
         ];
     }
 
@@ -74,19 +92,25 @@ final readonly class Event
         if ($slug !== '' && !in_array($slug, $slugs, true)) {
             $slugs[] = $slug;
         }
+        $pin = (string) ($data['pin'] ?? '');
+        $visibility = $data['visibility'] ?? null;
+        if (!in_array($visibility, self::VISIBILITIES, true)) {
+            $visibility = $pin === '' ? self::PUBLIC : self::PIN;
+        }
 
         return new self(
             (int) $data['id'],
             (string) ($data['name'] ?? ''),
             (int) $data['start'],
             (int) $data['end'],
-            (string) ($data['pin'] ?? ''),
+            $pin,
             $slug,
             $slugs,
             (bool) ($data['sharing'] ?? true),
             (int) ($data['authGeneration'] ?? 0),
             (int) ($data['eventTokenEpoch'] ?? 0),
             (int) ($data['photoTokensRevokedAt'] ?? 0),
+            $visibility,
         );
     }
 

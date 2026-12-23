@@ -81,6 +81,11 @@
                   <img [src]="version.file.thumbnailUrl" [attr.width]="version.file.width" [attr.height]="version.file.height" loading="lazy" alt="" />
                 </button>
                 <span class="version-label">{{ version.label }}</span>
+                @if (version.key !== null && version.key === selected()?.key) {
+                  <button type="button" class="version-close" (click)="selectVersion.emit(null)" aria-label="Close this version and view the latest" title="View latest">
+                    <app-icon name="close" />
+                  </button>
+                }
                 <a class="original-download" [href]="version.file.downloadUrl" download [attr.aria-label]="'Download ' + version.label">
                   <app-icon name="download" />
                 </a>

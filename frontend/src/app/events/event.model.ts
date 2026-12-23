@@ -3,8 +3,16 @@
  * event.model.spec.ts fails if these drift apart.
  */
 
-/** admin | open (no PIN) | pin (event PIN) | share (event-wide share link) | photo (photo links only) | none */
+/** admin | open (public event) | pin (event PIN) | share (event-wide share link) | photo (photo links only) | none */
 export type EventAccess = 'admin' | 'open' | 'pin' | 'share' | 'photo' | 'none';
+
+/**
+ * Event access setting (admin):
+ *   public   anyone with the link can browse the event
+ *   pin      PIN protected: guests need the event PIN (QR codes/share links still open their photos)
+ *   private  guests can't browse the event; QR codes/share links only show their own photos
+ */
+export type EventVisibility = 'public' | 'pin' | 'private';
 
 export interface PhotoEvent {
   /** Immutable id; /events/{id} keeps working. */
@@ -20,15 +28,19 @@ export interface PhotoEvent {
   photoCount: number;
   firstPhotoAt: string | null;
   lastPhotoAt: string | null;
-  /** True when this browser may view all of the event's photos (always true for open events). */
+  /** True when this browser may view all of the event's photos (always true for public events). */
   unlocked: boolean;
-  /** True when the event has no PIN: anyone with the link can view it. */
-  open: boolean;
-  /** Event sharing policy: share links grant event-wide access; Share Event and the PIN are shown. */
+  visibility: EventVisibility;
+  /** Event sharing policy of PIN-protected events: share links grant event-wide access; Share Event and the PIN are shown. */
   sharing: boolean;
   access: EventAccess;
-  /** Event PIN (empty = open event): admins, and guests with event-wide access while sharing is on. */
+  /** Event PIN (only used by PIN-protected events): admins, and guests with event-wide access while sharing is on. */
   pin?: string;
+}
+
+/** Share Event works for public events and PIN-protected events with sharing on (never for private events). */
+export function eventSharing(event: Pick<PhotoEvent, 'visibility' | 'sharing'>): boolean {
+  return event.visibility === 'public' || (event.visibility === 'pin' && event.sharing);
 }
 
 export interface EventListResponse {

@@ -1,8 +1,23 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { PHOTOZ_CONFIG } from '../photoz.config';
 import { EventApi, EventApiError, EventUpdate } from './event-api';
-import { EventRef, PhotoEvent } from './event.model';
+import { EventRef, EventVisibility, PhotoEvent } from './event.model';
 import { fromZonedInput, toZonedInput } from './event-format';
+
+/** The "Event access" choices, with the helper text shown under each one. */
+export const VISIBILITY_OPTIONS: readonly { value: EventVisibility; label: string; hint: string }[] = [
+  { value: 'public', label: 'Public', hint: 'Anyone with the event link can see all of its photos. No PIN needed.' },
+  {
+    value: 'pin',
+    label: 'PIN protected',
+    hint: 'Guests need the event PIN to see the photos. The QR code of a photo still shows that photo without the PIN.',
+  },
+  {
+    value: 'private',
+    label: 'Private',
+    hint: 'Guests can’t browse the event. The QR code of a photo shows only that guest’s photo, which they can share with their own link. Only admins see the whole event.',
+  },
+];
 
 /** Lower-case letters, digits and hyphens (the server applies the same rule). */
 export function normalizeSlug(value: string): string {
@@ -16,7 +31,7 @@ export function normalizeSlug(value: string): string {
 }
 
 /**
- * Admin form to rename, reschedule, change the URL, sharing policy or PIN of an event.
+ * Admin form to rename, reschedule, change the URL, access (public / PIN protected / private), sharing policy or PIN of an event.
  * Used by the archive and the header.
  */
 @Component({
@@ -54,30 +69,47 @@ export function normalizeSlug(value: string): string {
         </datalist>
         <span class="hint">/events/{{ normalizedSlug() || '…' }} · old addresses keep working</span>
       </label>
-      <label>
-        Event PIN
-        <input
-          type="text"
-          inputmode="numeric"
-          pattern="[0-9]{4,12}"
-          maxlength="12"
-          placeholder="No PIN — anyone with the link can view"
-          [value]="pin()"
-          (input)="pin.set(value($event))"
-        />
-      </label>
-      <label class="check">
-        <input type="checkbox" [checked]="sharing()" (change)="sharing.set(checked($event))" />
-        <span>
-          Enable event sharing
-          <span class="hint">Share links and QR codes sign guests in to the whole event, and guests see the PIN. When off, they only show the shared photo.</span>
-        </span>
-      </label>
-      <p class="hint">
-        Times are Pacific time. Leave the name empty to show the season. Leave the PIN empty to make the event open
-        to anyone with the link. Changing the PIN signs out every guest of this event, including people who opened
-        a share link; they need the new PIN or a valid share link to get back in.
-      </p>
+      <fieldset class="visibility">
+        <legend>Event access</legend>
+        @for (option of visibilityOptions; track option.value) {
+          <label class="option" [class.selected]="visibility() === option.value">
+            <input type="radio" [name]="radioName" [value]="option.value" [checked]="visibility() === option.value" (change)="visibility.set(option.value)" />
+            <span>
+              {{ option.label }}
+              <span class="hint">{{ option.hint }}</span>
+            </span>
+          </label>
+          @if (option.value === 'pin' && visibility() === 'pin') {
+            <div class="pin-settings">
+              <label>
+                Event PIN
+                <input
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]{4,12}"
+                  maxlength="12"
+                  required
+                  placeholder="4 to 12 digits"
+                  [value]="pin()"
+                  (input)="pin.set(value($event))"
+                />
+                <span class="hint">
+                  Changing the PIN signs out every guest of this event, including people who opened a share link; they
+                  need the new PIN or a valid share link to get back in.
+                </span>
+              </label>
+              <label class="check">
+                <input type="checkbox" [checked]="sharing()" (change)="sharing.set(checked($event))" />
+                <span>
+                  Enable event sharing
+                  <span class="hint">Share links and QR codes sign guests in to the whole event, and guests see the PIN. When off, they only show the shared photo.</span>
+                </span>
+              </label>
+            </div>
+          }
+        }
+      </fieldset>
+      <p class="hint">Times are Pacific time. Leave the name empty to show the season.</p>
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
       }
@@ -100,13 +132,54 @@ export function normalizeSlug(value: string): string {
       font-size: 0.85rem;
       color: var(--muted);
     }
-    input:not([type='checkbox']) {
+    input:not([type='checkbox']):not([type='radio']) {
       min-height: 2.5rem;
       padding: 0 0.6rem;
       border: 1px solid var(--border);
       border-radius: 8px;
       color: var(--text);
       font: inherit;
+    }
+    .visibility {
+      display: grid;
+      gap: 0.35rem;
+      margin: 0.25rem 0 0;
+      padding: 0;
+      border: 0;
+    }
+    legend {
+      margin-bottom: 0.2rem;
+      padding: 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .option {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+      padding: 0.5rem 0.6rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+    .option.selected {
+      border-color: var(--accent, currentColor);
+    }
+    .option input {
+      flex: none;
+      width: 1.1rem;
+      height: 1.1rem;
+      margin: 0.1rem 0 0;
+    }
+    .option .hint {
+      display: block;
+    }
+    .pin-settings {
+      display: grid;
+      gap: 0.5rem;
+      margin: 0 0 0.25rem 1.6rem;
     }
     .check {
       display: flex;
@@ -148,11 +221,14 @@ export class EventEditForm {
 
   private readonly api = inject(EventApi);
   private readonly timeZone = inject(PHOTOZ_CONFIG).timeZone;
-  protected readonly listId = `event-slugs-${EventEditForm.nextId++}`;
+  protected readonly listId = `event-slugs-${EventEditForm.nextId}`;
+  protected readonly radioName = `event-visibility-${EventEditForm.nextId++}`;
+  protected readonly visibilityOptions = VISIBILITY_OPTIONS;
   protected readonly name = signal('');
   protected readonly start = signal('');
   protected readonly end = signal('');
   protected readonly slug = signal('');
+  protected readonly visibility = signal<EventVisibility>('pin');
   protected readonly pin = signal('');
   protected readonly sharing = signal(true);
   protected readonly busy = signal(false);
@@ -170,6 +246,7 @@ export class EventEditForm {
         this.start.set(toZonedInput(event.start, this.timeZone));
         this.end.set(toZonedInput(event.end, this.timeZone));
         this.slug.set(event.slug);
+        this.visibility.set(event.visibility);
         this.pin.set(event.pin ?? '');
         this.sharing.set(event.sharing);
         this.error.set('');
@@ -194,9 +271,10 @@ export class EventEditForm {
       this.error.set('The end must be after the start.');
       return;
     }
-    const pin = this.pin().trim();
-    if (pin !== '' && !/^\d{4,12}$/.test(pin)) {
-      this.error.set('The event PIN must be 4 to 12 digits, or empty for no PIN.');
+    const visibility = this.visibility();
+    const pin = visibility === 'pin' ? this.pin().trim() : (event.pin ?? '');
+    if (visibility === 'pin' && !/^\d{4,12}$/.test(pin)) {
+      this.error.set('A PIN-protected event needs a PIN of 4 to 12 digits.');
       return;
     }
     const slug = this.normalizedSlug();
@@ -208,9 +286,10 @@ export class EventEditForm {
       name: this.name().trim(),
       start,
       end,
+      visibility: visibility !== event.visibility ? visibility : undefined,
       pin: pin !== (event.pin ?? '') ? pin : undefined,
       slug: slug !== event.slug ? slug : undefined,
-      sharing: this.sharing() !== event.sharing ? this.sharing() : undefined,
+      sharing: visibility === 'pin' && this.sharing() !== event.sharing ? this.sharing() : undefined,
     };
     this.busy.set(true);
     this.error.set('');
