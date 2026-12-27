@@ -83,6 +83,7 @@ export class GalleryPage {
   protected readonly eventId = signal<number | null>(null);
   private readonly slug = signal<string | null>(null);
   private openGeneration = 0;
+  private readonly pendingShot = signal<{ collage: string; shot: string; token: string } | null>(null);
 
   private readonly visibleCount = signal(this.config.pageSize);
   /** Grid items: originals are hidden behind their collage. */
@@ -104,6 +105,7 @@ export class GalleryPage {
       return null;
     }
     const photos = this.store.photos();
+    if (this.pendingShot()) return { kind: 'loading' };
     const match = findRequestedPhoto(photos, id);
     if (match) {
       const byId = new Map(photos.map((photo) => [photo.id, photo]));
@@ -140,6 +142,17 @@ export class GalleryPage {
   });
 
   constructor() {
+    // A component's token resolves to its collage. Keep a revision link on the shot only
+    // when the authorized listing confirms that it belongs to that collage.
+    effect(() => {
+      const pending = this.pendingShot();
+      if (!pending || this.store.status() !== 'ready') return;
+      this.pendingShot.set(null);
+      if (this.photoId() !== pending.shot || this.token() !== pending.token) return;
+      if (!this.store.photos().some(photo => photo.id === pending.shot && photo.collageId === pending.collage)) {
+        void this.router.navigate(this.photoPath(pending.collage), { queryParams: { token: pending.token }, replaceUrl: true });
+      }
+    });
     effect(() => {
       const ref = this.event()?.trim() ?? '';
       untracked(() => void this.openEvent(ref));
@@ -275,6 +288,7 @@ export class GalleryPage {
    * and then starts loading the photos.
    */
   private async openEvent(ref: string): Promise<void> {
+    this.pendingShot.set(null);
     const generation = ++this.openGeneration;
     const current = () => generation === this.openGeneration;
     this.resolveState.set('resolving');
@@ -319,7 +333,11 @@ export class GalleryPage {
         }
         const requested = this.photoId();
         if (shared.photoId && requested && requested !== shared.photoId) {
-          await this.router.navigate(['/events', shared.slug, 'photo', shared.photoId], { queryParams: { token }, replaceUrl: true });
+          if (this.revision()) {
+            this.pendingShot.set({ collage: shared.photoId, shot: requested, token });
+          } else {
+            await this.router.navigate(['/events', shared.slug, 'photo', shared.photoId], { queryParams: { token }, replaceUrl: true });
+          }
         }
       } catch (error) {
         if (error instanceof EventApiError && error.code === 'token_revoked') {

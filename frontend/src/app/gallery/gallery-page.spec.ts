@@ -356,6 +356,60 @@ describe('GalleryPage', () => {
     expect(el(harness).querySelector('dialog .bar-link')?.textContent).toContain('View collage');
   });
 
+  it('expands the loaded image in place and exits before closing the viewer', async () => {
+    const harness = await render('/events/party/photo/newer.jpg');
+    const image = viewerImage(harness)!;
+    const dialog = image.closest('dialog')!;
+    const frame = image.closest('button')!;
+    expect(frame.disabled).toBe(true);
+    image.dispatchEvent(new Event('load'));
+    await settle(harness);
+    image.click();
+    await settle(harness);
+    expect(dialog.classList.contains('expanded')).toBe(true);
+    expect(frame.getAttribute('aria-label')).toBe('Exit full screen');
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await settle(harness);
+    expect(dialog.classList.contains('expanded')).toBe(false);
+    expect(path()).toBe('/events/party/photo/newer.jpg');
+    expect(viewerImage(harness)).toBe(image);
+  });
+
+  it.each([['Latest', '2', 'rev2'], ['No filter', '0', 'rev0'], ['Camera original', 'original', 'raw']])(
+    'pins %s in the URL and reopens the copied share link', async (label, key, name) => {
+      serverPhotos = [makePhoto('m1', '2026-12-18T20:00:00Z', 'r2', {
+        revisionNumber: 2, revisions: [file(2, 'rev2'), file(0, 'rev0')], cameraOriginals: [file(null, 'raw')],
+      })];
+      const token = 's'.repeat(43);
+      sharePhoto.mockResolvedValue({ token, url: `events/party/photo/m1?token=${token}` });
+      openShare.mockResolvedValue({ type: 'photo', eventId: 1, slug: 'party', photoId: 'm1', access: 'photo' });
+      const harness = await render('/events/party/photo/m1');
+      el(harness).querySelector<HTMLButtonElement>(`[aria-label="Show ${label}"]`)!.click();
+      await settle(harness);
+      expect(path()).toBe(`/events/party/photo/m1?revision=${key}`);
+      el(harness).querySelector<HTMLButtonElement>('dialog .actions button')!.click();
+      await settle(harness);
+      const link = new URL(writeText.mock.calls[0]![0]);
+      expect(link.search).toBe(`?token=${token}&revision=${key}`);
+      await render('/events/party/photo/m1');
+      await render(link.pathname + link.search);
+      expect(viewerImage(harness)?.src).toContain(name);
+    },
+  );
+
+  it.each([true, false])('checks a shared revision against its collage (related: %s)', async related => {
+    serverPhotos = [makePhoto('newer.jpg', '2026-12-18T20:00:00Z'),
+      makePhoto('shot', '2026-12-18T19:00:00Z', 'r1', {
+        collageId: related ? 'newer.jpg' : null, cameraOriginals: [file(null, 'raw')],
+      })];
+    const token = 'q'.repeat(43);
+    const url = `/events/party/photo/shot?token=${token}&revision=original`;
+    const harness = await render(url);
+    expect(path()).toBe(related ? url : `/events/party/photo/newer.jpg?token=${token}`);
+    expect(viewerImage(harness)?.src).toContain(related ? 'raw' : 'newer.jpg');
+  });
+
   it('shows earlier revisions and the camera original, selectable through ?revision=', async () => {
     serverPhotos = [
       makePhoto('m1', '2026-12-18T20:00:00Z', 'r2', {

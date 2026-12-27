@@ -58,7 +58,8 @@ See [Production build & deployment](#production-build--deployment) for details.
 | Share links | Viewer **Share** copies a photo link (works even with sharing off: then it shows only that photo). Header **Share Event** copies an event link (only while sharing is on). Repeated clicks give the same link until it is revoked. |
 | Event sharing | Per PIN-protected event (edit form, default on; public events can always be shared, private events never). **On:** share links and QR codes sign guests in to the whole event; guests see the PIN (with a copy button) and **Share Event**. **Off:** share links only show the shared photo (and its originals/versions); the rest asks for the PIN; the PIN is never sent to non-admins. Turning it off doesn't revoke links — turning it on again restores them. |
 | Collages | GallerySync: from the capture job (the finished collage is shown; its shots and camera originals are under it, in shot order). rclone photos: a photo whose size differs from the event's usual size, uploaded ≤ 30 s after same-size shots, is a collage. |
-| Versions | Applying a filter on the booth makes a new revision. The gallery shows the newest; the viewer lists **Versions** (earlier revisions — **No filter** = the booth's processed photo before any filter (photobooth-app revision 0), **Filter n** = revision n — plus the camera original) to view/download. While an earlier version is shown, **View latest** (top right) or the **×** on the selected version's thumbnail returns to the newest. |
+| Full screen | The detail page opens with the whole image in view. Click or tap the loaded image or its upper-right expand icon to enlarge it. Scroll down to see the rest of a tall strip. Tap the exit icon or the image, or press Escape, to return to the details. |
+| Versions | **No filter** is revision 0. Each filter adds a numbered revision. Select a thumbnail to pin that revision or camera original in the URL. **Share** copies a link that opens the selection, even if a newer filter arrives later. The **×** on the selected thumbnail clears the selection and follows the latest version again. |
 | Archive (admin) | Admin menu → **Photo archive** → events by year: `12/12/2026+ Name (n photos)`; `+` = went past midnight; hover = start/end/duration; badges **PIN 123456** (+ "Sharing off"), **Public** or **Private**. |
 | Access menu | The key/badge button in the header shows 🔑 (nobody), **Guest** (this event: PIN or share link) or **Admin**. Its menu offers **Guest Login/Logout** (PIN-protected events) and **Admin Login/Logout**; admins also get **Photo archive**, **App settings** and (on an event) **Revoke Share Tokens for This Event**. |
 | Guest vs admin PIN | Separate prompts: guest prompts (gallery, **Guest Login**, `?pin=`) accept only the event's PIN; admin prompts (**Admin Login**, footer **🔒 Admin**, archive/settings) accept only the admin PIN. |
@@ -96,9 +97,10 @@ Versions are calculated by [GitVersion](https://gitversion.net/) from Git tags +
 - Preview locally: `docker run --rm -v "${PWD}:/repo" gittools/gitversion:7.0.2 /repo --output json --show-variable SemVer`
 - Config: [GitVersion.yml](GitVersion.yml). Version history: the repo's **Tags** page.
 
-The original requirements live in [docs/requirements.md](docs/requirements.md). A Copilot custom agent with full
-project context is in [.github/agents/photoz.agent.md](.github/agents/photoz.agent.md) — select **Photoz** in the
-chat agent picker to continue development.
+The original requirements live in [docs/requirements.md](docs/requirements.md). Copilot and Codex share
+[the Photoz instructions](.github/agents/photoz.agent.md). In Copilot, select **Photoz** in the chat agent
+picker. In Codex, start a new session in this repository. The root [AGENTS.md](AGENTS.md) directs Codex
+to read the same file. Ask either assistant to update the Photoz instructions to change them for both.
 
 ## Contents
 
