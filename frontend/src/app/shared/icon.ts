@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 
 export type IconName =
+  | 'fullscreen'
+  | 'exit-fullscreen'
   | 'download'
   | 'share'
   | 'close'
@@ -32,6 +34,8 @@ export type IconName =
     <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor"
          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
       @switch (name()) {
+        @case ('fullscreen') { <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/> }
+        @case ('exit-fullscreen') { <path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/> }
         @case ('download') { <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/> }
         @case ('share') { <path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/> }
         @case ('close') { <path d="M18 6 6 18"/><path d="m6 6 12 12"/> }

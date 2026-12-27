@@ -25,11 +25,16 @@ continue development (features, fixes, maintenance) without regressing anything 
 
 ## Working with the owner
 
+- This file supplies the Photoz instructions for both Copilot and Codex.
+  When the owner says "update your instructions" or similar, edit this file
+  (`.github/agents/photoz.agent.md`) directly. Keep `AGENTS.md` as a pointer only.
+  Keep standing owner preferences and project context current here. Update the relevant section
+  in place when a decision or implementation changes, preserving the Copilot YAML header.
 - The owner prefers that you **take your best shot and build complete, working solutions with minimal
   back-and-forth**. Ask only when a decision would materially change intended behavior.
 - Keep it simple, practical, portable and easy to maintain. Avoid overengineering and new dependencies.
 - It is a personal project: committing and pushing directly to `main` is fine when asked. Include the trailer
-  `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` in commits.
+  `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` when Copilot contributed to the commit.
 - **GitHub account: only `github-personal`.** The repo (`robbmaclean/photoz`) belongs to the owner's personal
   account and `origin` is `git@github-personal:robbmaclean/photoz.git` (SSH host alias in `~/.ssh/config`). Use
   only that remote/alias for all Git operations (fetch, pull, push, new remotes/clones). Never use the plain
@@ -184,7 +189,9 @@ continue development (features, fixes, maintenance) without regressing anything 
     Login items open one sign-in `<dialog>` (`signIn` = 'guest' | 'admin'). Footer: "🔒 Admin" sign-in (hidden
     while admin — the old footer "Admin" button that silently signed out confused the owner), version. Saving the
     event form with a new slug navigates to it.
-  - `viewer/` — `<dialog>` viewer, Download (of the shown version), **Share** (copies a server-issued photo link;
+  - `viewer/` — `<dialog>` viewer. Start fitted. Clicking the image or its expand icon toggles an image-only
+    view with vertical scrolling for tall strips. Escape exits that mode first. Download uses the shown version.
+    **Share** (copies a server-issued photo link with the explicitly selected `revision`, including Latest;
     toast "Share link copied to clipboard"), admin **Regenerate Share Token** and **Delete**; sections below the
     photo (stage scrolls, `.with-originals`): "Original photos (n)" (collage components) and "Versions (n)"
     (`photoVersions()`: Latest + earlier revisions when > 1, labelled by `revisionLabel()` — rev 0 "No filter", rev n

@@ -57,9 +57,67 @@
 
 .frame {
   display: grid;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
   width: min(100cqw, calc(100cqh * var(--ar)));
   aspect-ratio: var(--ar);
   overflow: hidden;
+}
+
+.frame:enabled {
+  cursor: zoom-in;
+}
+
+.frame:disabled .screen-icon {
+  display: none;
+}
+
+.frame .screen-icon {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  background: rgb(0 0 0 / 65%);
+  font-size: 1.45rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .viewer:not(.expanded) .stage:not(:hover) .frame:not(:focus-visible) .screen-icon {
+    opacity: 0;
+  }
+}
+
+.viewer.expanded[open] {
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0;
+  background: black;
+}
+
+.expanded :is(.bar, .actions, .originals, .nav, .toast) {
+  display: none;
+}
+
+.expanded .stage {
+  display: flex;
+  container-type: normal;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+}
+
+/* Fit landscape photos and let portrait strips grow beyond the screen vertically. */
+.expanded .stage .frame {
+  flex: none;
+  width: min(100%, max(100dvh, calc(100dvh * var(--ar))));
+  margin: auto;
+  cursor: zoom-out;
+}
+
+.expanded .screen-icon {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 0.5rem);
+  right: calc(env(safe-area-inset-right) + 0.5rem);
 }
 
 /* Collage + its original photos: the stage scrolls; the collage leaves room to peek at the originals. */

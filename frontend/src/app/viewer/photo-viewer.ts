@@ -3,6 +3,7 @@ import {
   Component,
   DOCUMENT,
   ElementRef,
+  Injector,
   OnDestroy,
   afterNextRender,
   computed,
@@ -17,7 +18,7 @@ import { Photo, PhotoFile } from '../photos/photo.model';
 import { Icon } from '../shared/icon';
 import { copyText } from '../shared/clipboard';
 import { EventApiError } from '../events/event-api';
-import { ShareApi, absoluteUrl } from '../share/share-api';
+import { ShareApi } from '../share/share-api';
 
 export type ViewerView =
   | { kind: 'loading' }
@@ -42,8 +43,8 @@ export type ViewerView =
 
 /** A stored version of the photo offered below it (GallerySync revisions and camera originals). */
 export interface PhotoVersion {
-  /** Value for ?revision= (null = the latest revision). */
-  key: string | null;
+  /** Stable value for ?revision=, even when a newer filter arrives. */
+  key: string;
   label: string;
   file: PhotoFile;
 }
@@ -63,7 +64,7 @@ export function photoVersions(photo: Photo): PhotoVersion[] {
   const versions: PhotoVersion[] = [];
   if (photo.revisions.length > 1) {
     photo.revisions.forEach((file, index) => {
-      versions.push({ key: index === 0 ? null : String(file.revision), label: index === 0 ? 'Latest' : revisionLabel(file.revision), file });
+      versions.push({ key: String(file.revision), label: index === 0 ? 'Latest' : revisionLabel(file.revision), file });
     });
   }
   photo.cameraOriginals.forEach((file, index) => {
@@ -96,8 +97,11 @@ export class PhotoViewer implements OnDestroy {
   readonly selectVersion = output<string | null>();
 
   private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
   private readonly shareApi = inject(ShareApi);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private readonly stage = viewChild.required<ElementRef<HTMLElement>>('stage');
+  private detailScroll = 0;
   private readonly returnFocusTo = this.document.activeElement as HTMLElement | null;
   private touchStart: { x: number; y: number } | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -123,6 +127,8 @@ export class PhotoViewer implements OnDestroy {
   });
   /** Resets whenever a different image is shown. */
   protected readonly loaded = linkedSignal({ source: () => this.displayed()?.url, computation: () => false });
+  protected readonly expanded = linkedSignal({ source: () => this.displayed()?.url, computation: () => false });
+  protected readonly activeKey = computed(() => this.selected()?.key ?? this.current()?.photo.revisionNumber?.toString());
   protected readonly loadFailed = linkedSignal({ source: () => this.displayed()?.url, computation: () => false });
   private readonly loadAttempt = linkedSignal({ source: () => this.displayed()?.url, computation: () => 0 });
   /** Adds a cache-busting parameter when the visitor retries a failed load. */
@@ -157,13 +163,35 @@ export class PhotoViewer implements OnDestroy {
     }
   }
 
+  protected showVersion(key: string | null): void {
+    this.stage().nativeElement.scrollTop = 0;
+    this.selectVersion.emit(key);
+  }
+
+  protected toggleFullscreen(): void {
+    const stage = this.stage().nativeElement;
+    if (!this.expanded()) {
+      this.detailScroll = stage.scrollTop;
+    }
+    this.expanded.update((value) => !value);
+    // Wait for the details to return before restoring their scroll position.
+    afterNextRender(() => {
+      stage.scrollTop = this.expanded() ? 0 : this.detailScroll;
+    }, { injector: this.injector });
+  }
+
   protected onCancel(event: Event): void {
-    // Escape: let the parent update the URL, which removes this component.
+    // Escape leaves full screen first, then lets the parent close the viewer.
     event.preventDefault();
-    this.closed.emit();
+    if (this.expanded()) {
+      this.toggleFullscreen();
+    } else {
+      this.closed.emit();
+    }
   }
 
   protected onKeydown(event: KeyboardEvent): void {
+    if (this.expanded()) return;
     const current = this.current();
     if (event.key === 'ArrowRight' && current?.hasNext) {
       this.step.emit(1);
@@ -182,7 +210,7 @@ export class PhotoViewer implements OnDestroy {
     const touch = event.changedTouches[0];
     this.touchStart = null;
     const current = this.current();
-    if (!start || !touch || !current) {
+    if (this.expanded() || !start || !touch || !current) {
       return;
     }
     const dx = touch.clientX - start.x;
@@ -205,8 +233,13 @@ export class PhotoViewer implements OnDestroy {
   /** Copies a share link that lets recipients view this photo without the PIN (works with sharing off too). */
   protected async share(photo: Photo): Promise<void> {
     let failure = 'The share link could not be copied.';
+    const revision = this.selected()?.key;
     const link = this.shareApi.sharePhoto(photo.id).then(
-      (issued) => absoluteUrl(issued.url, this.document.baseURI),
+      (issued) => {
+        const url = new URL(issued.url, this.document.baseURI);
+        if (revision) url.searchParams.set('revision', revision);
+        return url.href;
+      },
       (error: unknown) => {
         if (error instanceof EventApiError) {
           failure = error.message;
